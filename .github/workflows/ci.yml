@@ -98,15 +98,17 @@ jobs:
         run: docker compose up --build -d
       - name: Wait for Gateway, Redis, OPA, Postgres & Web Proxy
         run: |
+          ready=false
           for i in $(seq 1 40); do
-            if curl -fsS http://localhost:8080/healthz | grep -q '"redis_connected":true'; then
-              echo "Gateway + Redis ready"
+            if curl -fsS http://localhost:8080/healthz | grep -q '"redis_connected":true' && curl -fsS http://localhost:3000/v1/stats >/dev/null 2>&1; then
+              echo "Gateway, Redis & Web Proxy ready"
+              ready=true
               break
             fi
             sleep 2
           done
+          test "$ready" = "true"
           curl -fsS http://localhost:8080/healthz | grep -q '"opa_configured":true'
-          curl -fsS http://localhost:3000/v1/stats >/dev/null
       - name: Run Attack Simulation & Verify Distributed Telemetry
         run: |
           go run ./cmd/cli demo --scenario=rogue-agent --plain --gateway-url=http://localhost:8080

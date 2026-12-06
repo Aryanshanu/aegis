@@ -15,7 +15,7 @@ spec:
     spec:
       containers:
         - name: gateway
-          image: ghcr.io/yourorg/aegis:1.0.0
+          image: ghcr.io/aryanshanu/aegis:0.1.0
           ports:
             - containerPort: 8080
           env:

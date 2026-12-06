@@ -1,6 +1,6 @@
 # 🛡️ Aegis: Zero-Trust Governance for Autonomous AI Agents
 
-[![Go Report Card](https://goreportcard.com/badge/github.com/yourorg/aegis)](https://goreportcard.com/report/github.com/yourorg/aegis)
+[![Go Report Card](https://goreportcard.com/badge/github.com/Aryanshanu/aegis)](https://goreportcard.com/report/github.com/Aryanshanu/aegis)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CI](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF.svg)](.github/workflows/ci.yml)
 
@@ -56,7 +56,7 @@ go run ./cmd/cli demo --scenario=rogue-agent
 Launch the full distributed stack (**Gateway + KillSwitch Daemon + OPA + Redis + PostgreSQL + React Dashboard**):
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/yourorg/aegis/main/install.sh | bash
+curl -sSL https://raw.githubusercontent.com/Aryanshanu/aegis/main/install.sh | bash
 # Or from a local clone:
 docker compose up --build
 ```

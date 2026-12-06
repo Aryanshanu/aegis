@@ -1,8 +1,8 @@
 replicaCount: 2
 
 image:
-  repository: ghcr.io/yourorg/aegis
-  tag: "1.0.0"
+  repository: ghcr.io/aryanshanu/aegis
+  tag: "0.1.0"
   pullPolicy: IfNotPresent
 
 service:

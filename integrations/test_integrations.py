@@ -32,7 +32,9 @@ class TestFrameworkIntegrations(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.tmp_dir = tempfile.TemporaryDirectory()
         env = os.environ.copy()
-        env["PATH"] = r"C:\Program Files\Go\bin;" + env.get("PATH", "")
+        go_win_bin = r"C:\Program Files\Go\bin"
+        if os.name == "nt" and os.path.isdir(go_win_bin):
+            env["PATH"] = go_win_bin + os.pathsep + env.get("PATH", "")
         env["AEGIS_LISTEN_ADDR"] = "127.0.0.1:18082"
         env["AEGIS_FORENSIC_DIR"] = cls.tmp_dir.name
         env["AEGIS_OPA_URL"] = ""
@@ -47,13 +49,17 @@ class TestFrameworkIntegrations(unittest.TestCase):
             stderr=subprocess.DEVNULL,
         )
 
+        ready = False
         for _ in range(40):
             try:
                 with urllib.request.urlopen(f"{cls.gateway_url}/healthz", timeout=1) as resp:
                     if resp.status == 200:
+                        ready = True
                         break
             except Exception:
                 time.sleep(0.25)
+        if not ready:
+            raise RuntimeError("Aegis test gateway did not become ready on /healthz")
 
         req = urllib.request.Request(
             f"{cls.gateway_url}/v1/tokens/mint",

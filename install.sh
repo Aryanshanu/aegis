@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO_URL="${AEGIS_REPO_URL:-https://github.com/yourorg/aegis.git}"
+REPO_URL="${AEGIS_REPO_URL:-https://github.com/Aryanshanu/aegis.git}"
 INSTALL_DIR="${AEGIS_INSTALL_DIR:-aegis}"
 
 echo "🛡️  Installing Aegis Zero-Trust Governance Engine..."
