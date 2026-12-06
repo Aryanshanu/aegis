@@ -1,0 +1,95 @@
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: aegis-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: aegis-postgres
+    environment:
+      POSTGRES_USER: aegis
+      POSTGRES_PASSWORD: aegis_dev_password
+      POSTGRES_DB: aegis_audit
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./deploy/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - aegis_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aegis -d aegis_audit"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  opa:
+    image: openpolicyagent/opa:0.68.0-rootless
+    container_name: aegis-opa
+    command:
+      - "run"
+      - "--server"
+      - "--addr=0.0.0.0:8181"
+      - "/policies/aegis.rego"
+    ports:
+      - "8181:8181"
+    volumes:
+      - ./policies:/policies:ro
+
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: aegis-gateway
+    environment:
+      AEGIS_LISTEN_ADDR: ":8080"
+      AEGIS_JWT_SECRET: "${AEGIS_JWT_SECRET:-aegis-dev-zero-trust-secret-change-in-prod}"
+      AEGIS_OPA_URL: "http://opa:8181"
+      AEGIS_REDIS_ADDR: "redis:6379"
+      AEGIS_POSTGRES_DSN: "postgres://aegis:aegis_dev_password@postgres:5432/aegis_audit?sslmode=disable"
+      AEGIS_FORENSIC_DIR: "/app/forensics"
+    ports:
+      - "8080:8080"
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      opa:
+        condition: service_started
+    volumes:
+      - aegis_forensics:/app/forensics
+
+  killswitch:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: aegis-killswitch
+    entrypoint: ["aegis-killswitch"]
+    environment:
+      AEGIS_REDIS_ADDR: "redis:6379"
+      AEGIS_FORENSIC_DIR: "/app/forensics"
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      - aegis_forensics:/app/forensics
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    container_name: aegis-web
+    ports:
+      - "3000:80"
+    depends_on:
+      - gateway
+
+volumes:
+  aegis_pgdata:
+  aegis_forensics:

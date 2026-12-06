@@ -1,0 +1,29 @@
+# Multi-stage build for Aegis Zero-Trust binaries
+FROM golang:1.23-alpine AS builder
+
+WORKDIR /src
+RUN apk add --no-cache git ca-certificates
+
+COPY go.mod go.sum* ./
+RUN go mod download
+
+COPY . .
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /out/aegis-gateway ./cmd/gateway && \
+    CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /out/aegis-killswitch ./cmd/killswitch && \
+    CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /out/aegis-cli ./cmd/cli
+
+FROM alpine:3.20
+RUN apk add --no-cache ca-certificates tzdata && \
+    adduser -D -H -u 10001 aegis
+
+WORKDIR /app
+COPY --from=builder /out/aegis-gateway /usr/local/bin/aegis-gateway
+COPY --from=builder /out/aegis-killswitch /usr/local/bin/aegis-killswitch
+COPY --from=builder /out/aegis-cli /usr/local/bin/aegis-cli
+COPY policies ./policies
+
+RUN mkdir -p /app/forensics && chown -R aegis:aegis /app
+USER aegis
+
+EXPOSE 8080
+ENTRYPOINT ["aegis-gateway"]

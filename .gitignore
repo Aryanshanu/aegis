@@ -1,0 +1,41 @@
+# Binaries
+bin/
+dist/
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Go
+go.work
+coverage.out
+
+# Node / Web
+web/node_modules/
+web/dist/
+web/.vite/
+*.tsbuildinfo
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Env & Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.log
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Forensic dumps & runtime lockfiles
+forensics/

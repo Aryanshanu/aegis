@@ -1,0 +1,25 @@
+replicaCount: 2
+
+image:
+  repository: ghcr.io/yourorg/aegis
+  tag: "1.0.0"
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 8080
+
+gateway:
+  maxRequestsPerWindow: 15
+  velocityWindowSec: 10
+  maxPayloadBytes: 65536
+  maxTokenBudget: 100000
+  enableLocalSkeptic: true
+
+opa:
+  enabled: true
+  url: "http://aegis-opa:8181"
+
+redis:
+  enabled: true
+  addr: "aegis-redis:6379"

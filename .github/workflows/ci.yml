@@ -1,0 +1,143 @@
+name: Aegis CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  go-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+      - name: Go Vet & Test
+        run: |
+          go vet ./...
+          go test -v -race ./...
+      - name: Build & Smoke-Test CLI Demo
+        run: |
+          go build ./cmd/gateway
+          go build ./cmd/killswitch
+          go build ./cmd/cli
+          ./cli demo --scenario=rogue-agent --plain
+
+  python-integrations:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run LangChain / AutoGen / CrewAI Integration Tests
+        run: python3 -m unittest integrations/test_integrations.py -v
+
+  opa-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: open-policy-agent/setup-opa@v2
+        with:
+          version: 0.68.0
+      - name: Run Rego Policy Tests
+        run: opa test ./policies -v
+
+  web-build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci || npm install
+      - run: npm run build
+
+  trivy-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Trivy filesystem & config vulnerability scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: "fs"
+          scan-ref: "."
+          scanners: "vuln,misconfig,secret"
+          severity: "CRITICAL,HIGH"
+      - name: Build Docker Image for Trivy Scan
+        run: docker build -t aegis-gateway:ci .
+      - name: Scan Gateway Docker Image
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: "aegis-gateway:ci"
+          severity: "CRITICAL,HIGH"
+
+  e2e-docker:
+    name: E2E Docker Stack Verification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Boot full Docker Compose stack
+        run: docker compose up --build -d
+      - name: Wait for Gateway, Redis, OPA, Postgres & Web Proxy
+        run: |
+          for i in $(seq 1 40); do
+            if curl -fsS http://localhost:8080/healthz | grep -q '"redis_connected":true'; then
+              echo "Gateway + Redis ready"
+              break
+            fi
+            sleep 2
+          done
+          curl -fsS http://localhost:8080/healthz | grep -q '"opa_configured":true'
+          curl -fsS http://localhost:3000/v1/stats >/dev/null
+      - name: Run Attack Simulation & Verify Distributed Telemetry
+        run: |
+          go run ./cmd/cli demo --scenario=rogue-agent --plain --gateway-url=http://localhost:8080
+          python3 examples/test_agent.py
+          AUDIT_COUNT=$(docker compose exec -T postgres psql -U aegis -d aegis_audit -tAc "SELECT COUNT(*) FROM aegis_audit_log;")
+          echo "Postgres aegis_audit_log count: $AUDIT_COUNT"
+          test "$AUDIT_COUNT" -ge 10
+          docker compose logs killswitch | grep -q "AGENT ISOLATED BY KILLSWITCH"
+      - name: Dump logs on failure
+        if: failure()
+        run: docker compose logs --tail=100
+      - name: Tear down Docker Compose stack
+        if: always()
+        run: docker compose down -v
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [go-test, python-integrations, opa-test, web-build, e2e-docker]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+      - uses: goreleaser/goreleaser-action@v6
+        with:
+          version: "~> v2"
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
