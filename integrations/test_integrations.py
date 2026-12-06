@@ -41,8 +41,17 @@ class TestFrameworkIntegrations(unittest.TestCase):
         env["AEGIS_REDIS_ADDR"] = ""
         env["AEGIS_POSTGRES_DSN"] = ""
 
+        bin_name = "aegis-gateway.exe" if os.name == "nt" else "aegis-gateway"
+        bin_path = os.path.join(cls.tmp_dir.name, bin_name)
+        subprocess.run(
+            ["go", "build", "-o", bin_path, "./cmd/gateway"],
+            cwd=str(ROOT),
+            env=env,
+            check=True,
+        )
+
         cls.gateway_proc = subprocess.Popen(
-            ["go", "run", "./cmd/gateway"],
+            [bin_path],
             cwd=str(ROOT),
             env=env,
             stdout=subprocess.DEVNULL,
@@ -50,7 +59,9 @@ class TestFrameworkIntegrations(unittest.TestCase):
         )
 
         ready = False
-        for _ in range(40):
+        for _ in range(80):
+            if cls.gateway_proc.poll() is not None:
+                raise RuntimeError(f"Aegis test gateway exited early with code {cls.gateway_proc.returncode}")
             try:
                 with urllib.request.urlopen(f"{cls.gateway_url}/healthz", timeout=1) as resp:
                     if resp.status == 200:

@@ -128,7 +128,7 @@ See [integrations/README.md](integrations/README.md) for `AegisAutoGenGuard` and
 ```bash
 go test -v ./...
 python -m unittest integrations/test_integrations.py -v
-docker run --rm -v ${PWD}/policies:/policies openpolicyagent/opa:0.68.0-rootless test /policies -v
+docker run --rm -v ${PWD}/policies:/policies openpolicyagent/opa:0.68.0 test /policies -v
 ```
 
 ## 🤝 Community & Security

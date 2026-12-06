@@ -33,7 +33,7 @@ Run the checks relevant to your changes (or all of them for cross-cutting change
 - With local `opa` (`0.68.0`):
   `opa test ./policies -v`
 - Or via Docker:
-  `docker run --rm -v "${PWD}/policies:/policies" openpolicyagent/opa:0.68.0-rootless test /policies -v`
+  `docker run --rm -v "${PWD}/policies:/policies" openpolicyagent/opa:0.68.0 test /policies -v`
 
 ## 4. Web Dashboard Build
 

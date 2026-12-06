@@ -24,5 +24,5 @@ Aegis evaluates Rules of Engagement either via a live OPA sidecar (`policies/aeg
    - Add or update test cases in `policies/aegis_test.rego`.
    - Add or update corresponding Go tests (e.g. `internal/gateway/server_test.go` or `internal/policy/`).
 5. **Verify parity**:
-   - Run `opa test ./policies -v` (or Docker OPA `0.68.0-rootless`).
+   - Run `opa test ./policies -v` (or Docker OPA `0.68.0`).
    - Run `go test -v -race ./...`.

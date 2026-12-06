@@ -18,7 +18,7 @@ Thank you for helping secure autonomous AI agents!
    ```
 5. Run OPA Rego policy tests:
    ```bash
-   docker run --rm -v ${PWD}/policies:/policies openpolicyagent/opa:0.68.0-rootless test /policies -v
+   docker run --rm -v ${PWD}/policies:/policies openpolicyagent/opa:0.68.0 test /policies -v
    ```
 
 ## Pull Request Guidelines
