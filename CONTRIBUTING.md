@@ -3,7 +3,7 @@
 Thank you for helping secure autonomous AI agents!
 
 ## Development Setup
-1. Install Go 1.25+, Node 20+, Python 3.11+, and Docker Desktop.
+1. Install Go 1.26+, Node 20+, Python 3.11+, and Docker Desktop.
 2. Run the Go test suite:
    ```bash
    go test -v ./...

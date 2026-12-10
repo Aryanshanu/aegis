@@ -40,7 +40,7 @@ Aegis is an out-of-band Zero-Trust governance gateway (`cmd/gateway`), CLI conso
 
 ## Language Boundaries & Stack Conventions
 
-- **Go (`1.25+`)**: Core gateway, security engines, CLI, kill-switch daemon, and Go SDK (`cmd/`, `internal/`, `pkg/aegis/`). Empty `AEGIS_OPA_URL`, `AEGIS_REDIS_ADDR`, and `AEGIS_POSTGRES_DSN` enable zero-dependency local dev/testing (embedded policy fallback and in-memory anomaly/revocation/audit stores).
+- **Go (`1.26+`)**: Core gateway, security engines, CLI, kill-switch daemon, and Go SDK (`cmd/`, `internal/`, `pkg/aegis/`). Empty `AEGIS_OPA_URL`, `AEGIS_REDIS_ADDR`, and `AEGIS_POSTGRES_DSN` enable zero-dependency local dev/testing (embedded policy fallback and in-memory anomaly/revocation/audit stores).
 - **Python (`3.11+`)**: Strictly for framework integrations (`integrations/` for LangChain, AutoGen, CrewAI) and attack simulation scripts (`examples/`).
 - **Rego (`OPA 0.68.0`)**: All deterministic authorization policy logic and policy unit tests (`policies/`).
 - **TypeScript / React (`web/`)**: Governance dashboard (Vite dev server proxies `/v1` and `/healthz` to `http://localhost:8080` per `web/vite.config.ts`).
