@@ -38,6 +38,14 @@ Aegis is an out-of-band Zero-Trust governance gateway (`cmd/gateway`), CLI conso
    - `aegis_audit_log` (`deploy/init.sql`) enforces append-only immutability via database trigger (`prevent_audit_mutation`), and `internal/audit/chain` maintains a SHA-256 `PrevHash` -> `RecordHash` chain over every field of the event (verify with `GET /v1/audit/verify`). Never bypass `finalize` / `audit.Record` or log unredacted secrets in `RedactionRecord` or `AuditEvent`.
    - Never commit real API keys, tokens, or real PII in code or test fixtures (`CONTRIBUTING.md`).
 
+## Presentation
+
+Whatever ships must also be presented well. A feature is not done until the README and the project site (`site/`) show it clearly and accurately.
+
+- The site is an interactive product page, not a copy of the README. Its console runs `site/engine.js`, a port of the gateway pipeline. When gateway behaviour changes, update the engine, `site/scenarios.js` and `site/testdata/gateway-golden.json` (re-record from the real gateway), and keep `node site/engine.test.js` passing; CI runs it.
+- Every number or claim on the site and in the README must be true and checkable: benchmarks you ran, tests that exist, features that work.
+- Keep the visual identity: indigo ink `#23215A`, stain pink `#C8305F` for threats, teal `#0C7364` for allowed, Schibsted Grotesk (self-hosted in `site/fonts/`), monospace only for real code and requests.
+
 ## Language Boundaries & Stack Conventions
 
 - **Go (`1.26+`)**: Core gateway, security engines, CLI, kill-switch daemon, and Go SDK (`cmd/`, `internal/`, `pkg/aegis/`). Empty `AEGIS_OPA_URL`, `AEGIS_REDIS_ADDR`, and `AEGIS_POSTGRES_DSN` enable zero-dependency local dev/testing (embedded policy fallback and in-memory anomaly/revocation/audit stores).
