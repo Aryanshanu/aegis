@@ -20,7 +20,7 @@ jobs:
         with:
           go-version: "1.26"
       - name: Render demo-killswitch.gif with VHS
-        uses: charmbracelet/vhs-action@v2
+        uses: charmbracelet/vhs-action@v3
         with:
           path: "docs/assets/demo.tape"
       - name: Commit updated GIF
