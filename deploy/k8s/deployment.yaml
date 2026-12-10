@@ -1,8 +1,17 @@
+# Plain manifests for clusters without Helm. The Helm chart (deploy/helm/aegis) adds an
+# OPA sidecar, autoscaling, a PodDisruptionBudget and the kill-switch quarantine policy.
+#
+# Create the secret first:
+#   kubectl -n aegis-system create secret generic aegis-gateway \
+#     --from-literal=AEGIS_JWT_SECRET=$(openssl rand -hex 32) \
+#     --from-literal=AEGIS_ADMIN_TOKEN=$(openssl rand -hex 32)
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: aegis-gateway
   namespace: aegis-system
+  labels:
+    app: aegis-gateway
 spec:
   replicas: 2
   selector:
@@ -13,28 +22,57 @@ spec:
       labels:
         app: aegis-gateway
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: gateway
-          image: ghcr.io/aryanshanu/aegis:0.1.0
+          image: ghcr.io/aryanshanu/aegis:1.1.0
           ports:
-            - containerPort: 8080
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - secretRef:
+                name: aegis-gateway
           env:
             - name: AEGIS_LISTEN_ADDR
               value: ":8080"
+            - name: AEGIS_FORENSIC_DIR
+              value: /app/forensics
             - name: AEGIS_OPA_URL
               value: "http://aegis-opa:8181"
             - name: AEGIS_REDIS_ADDR
               value: "aegis-redis:6379"
-          readinessProbe:
+          livenessProbe:
             httpGet:
               path: /healthz
-              port: 8080
+              port: http
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
             initialDelaySeconds: 3
             periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
           resources:
             requests:
               cpu: 100m
               memory: 128Mi
             limits:
-              cpu: 500m
+              cpu: "1"
               memory: 512Mi
+          volumeMounts:
+            - name: forensics
+              mountPath: /app/forensics
+      volumes:
+        - name: forensics
+          emptyDir: {}

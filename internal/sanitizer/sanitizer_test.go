@@ -3,7 +3,7 @@ package sanitizer
 import (
 	"testing"
 
-	"github.com/aegis-ai/aegis/internal/models"
+	"github.com/Aryanshanu/aegis/internal/models"
 )
 
 func TestSanitizeRedactsSecretsAndStripsHiddenChars(t *testing.T) {

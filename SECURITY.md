@@ -19,3 +19,24 @@ We aim to acknowledge reports within 48 hours and provide a patched release + ad
 | --- | --- |
 | `1.x` | Yes |
 | `< 1.0` | No |
+
+## Security model
+
+Aegis treats every agent as an untrusted, privileged service account. What it guarantees,
+and what it does not:
+
+| Guarantee | How it is enforced |
+| --- | --- |
+| An agent only reaches tools and targets in its token | OPA policy with an embedded Go twin; both pass one shared fixture |
+| Agents cannot weaken their own checks | `risk_hint` only escalates; `upstream_url` is allow-listed; redirects are refused |
+| Protective components fail closed | OPA errors, empty or unreachable council, unknown risk ceilings all deny |
+| A compromised agent is cut off quickly | Kill switch revokes the agent and the exact token in well under 50 ms; Kubernetes mode quarantines its pods at the network layer |
+| The control plane is not an attack surface | Admin token on every management route; strong secrets enforced at startup |
+| The audit trail is tamper-evident | SHA-256 chain over every field, append-only triggers, `/v1/audit/verify` |
+
+**Limits.** Prompt-injection detection is pattern-based with evasion normalisation; it raises
+the cost of attacks but cannot catch every paraphrase, which is why high-risk calls also go to
+the LLM Council and why policy, not detection, is the primary control. Redaction is regex-based
+and will miss secrets with no recognisable shape. Without Redis, revocations are per replica.
+An operator with database owner rights can bypass the append-only triggers; the hash chain
+makes that detectable, not impossible.

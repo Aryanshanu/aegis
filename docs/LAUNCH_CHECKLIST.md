@@ -8,20 +8,19 @@
 
 ## 2. Three "Good First Issues" to Pin
 
-### Issue 1: Add support for Mistral AI in the Asymmetric LLM Council
+The v1.0 issues (Mistral judge, Helm chart, Grafana dashboard) shipped in v1.1. New ones:
+
+### Issue 1: Add a Gemini judge to the Asymmetric LLM Council
 - **Labels**: `good first issue`, `help wanted`, `enhancement`
-- **Body**:
-  Add a `MistralAPIKey` / `MistralModel` option in `internal/config/config.go` and a concurrent `queryMistral` voter in `internal/council/council.go` following the existing `queryOpenAI` pattern (strict JSON vote parsing + fail-closed timeout handling).
+- **Body**: Add `GEMINI_API_KEY` / `AEGIS_GEMINI_MODEL` in `internal/config/config.go` and a `queryGemini` voter in `internal/council/council.go` built on `postJSON`, with an `httptest` fake provider in `council_test.go` (approve, veto, HTTP error, garbage reply).
 
-### Issue 2: Add AWS EKS production overlay & IRSA values to the Helm chart
-- **Labels**: `good first issue`, `help wanted`, `kubernetes`
-- **Body**:
-  Expand `deploy/helm/aegis/` with `templates/` manifests (Gateway Deployment, Service, HPA, ConfigMap for `policies/aegis.rego`, and NetworkPolicy isolating agent pods when KillSwitch fires) tested against AWS EKS.
+### Issue 2: Phone-number and passport redaction with validation
+- **Labels**: `good first issue`, `help wanted`, `dlp`
+- **Body**: Add `secretRules` entries in `internal/sanitizer/sanitizer.go` with a `Validate` function that cuts false positives, plus positive and negative cases in `evasion_test.go`.
 
-### Issue 3: Add a Grafana dashboard template for Aegis Audit & KillSwitch metrics
+### Issue 3: SIEM exporter for the audit ledger
 - **Labels**: `good first issue`, `help wanted`, `observability`
-- **Body**:
-  Expose a `/metrics` Prometheus endpoint in `internal/gateway/server.go` (or query `aegis_audit_log` in PostgreSQL) and ship a ready-to-import Grafana JSON dashboard under `deploy/grafana/aegis-soc.json`.
+- **Body**: Stream sealed `AuditEvent`s from `internal/audit` to an S3 bucket or Splunk HEC endpoint, keeping `prev_hash`/`record_hash` so the chain can be verified downstream with `internal/audit/chain.Verify`.
 
 ## 3. Launch Copy (Day 1 & Day 2)
 - **Hacker News (`Show HN`)**:

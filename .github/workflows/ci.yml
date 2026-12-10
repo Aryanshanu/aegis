@@ -1,5 +1,8 @@
 name: Aegis CI
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main]
@@ -10,15 +13,34 @@ on:
 jobs:
   go-test:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        go: ["1.23", "stable"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.23"
+          go-version: ${{ matrix.go }}
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then echo "Run gofmt on:"; echo "$unformatted"; exit 1; fi
       - name: Go Vet & Test
         run: |
           go vet ./...
-          go test -v -race ./...
+          go test -race -coverprofile=coverage.out ./...
+          go tool cover -func=coverage.out | tail -1
+      - name: Staticcheck
+        if: matrix.go == 'stable'
+        run: go run honnef.co/go/tools/cmd/staticcheck@2025.1.1 ./...
+      - name: Fuzz smoke (sanitizer evasions, policy prefix escapes)
+        if: matrix.go == 'stable'
+        run: |
+          go test ./internal/sanitizer -run '^$' -fuzz FuzzSanitizeNeverPanicsAndRedacts -fuzztime 30s
+          go test ./internal/policy -run '^$' -fuzz FuzzEmbeddedNeverEscapesPrefix -fuzztime 30s
+      - name: Benchmark decision latency
+        if: matrix.go == 'stable'
+        run: go test ./internal/gateway -run '^$' -bench Intercept -benchtime 2s
       - name: Build & Smoke-Test CLI Demo
         run: |
           go build ./cmd/gateway
@@ -39,6 +61,72 @@ jobs:
       - name: Run LangChain / AutoGen / CrewAI Integration Tests
         run: python3 -m unittest integrations/test_integrations.py -v
 
+  govulncheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: golang/govulncheck-action@v1
+        with:
+          go-version-input: stable
+          go-package: ./...
+
+  postgres-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: aegis
+          POSTGRES_PASSWORD: aegis_ci_password
+          POSTGRES_DB: aegis_audit
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U aegis -d aegis_audit"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+      - name: Apply schema (twice, to prove init.sql is idempotent)
+        env:
+          PGPASSWORD: aegis_ci_password
+        run: |
+          psql -h localhost -U aegis -d aegis_audit -v ON_ERROR_STOP=1 -f deploy/init.sql
+          psql -h localhost -U aegis -d aegis_audit -v ON_ERROR_STOP=1 -f deploy/init.sql
+      - name: Audit ledger against real PostgreSQL
+        env:
+          AEGIS_TEST_POSTGRES_DSN: postgres://aegis:aegis_ci_password@localhost:5432/aegis_audit?sslmode=disable
+        run: go test -race -v -run TestPostgresLedger ./internal/audit
+
+  helm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - name: Chart policy matches policies/aegis.rego
+        run: diff -u policies/aegis.rego deploy/helm/aegis/files/aegis.rego
+      - name: Lint and validate rendered manifests
+        run: |
+          SET="--set secrets.jwtSecret=$(openssl rand -hex 32) --set secrets.adminToken=$(openssl rand -hex 32)"
+          helm lint deploy/helm/aegis $SET
+          helm lint deploy/helm/aegis $SET --set killswitch.enabled=true --set redis.addr=redis:6379 --set serviceMonitor.enabled=true
+          go install github.com/yannh/kubeconform/cmd/kubeconform@v0.6.7
+          helm template aegis deploy/helm/aegis $SET --set killswitch.enabled=true --set redis.addr=redis:6379 \
+            | ~/go/bin/kubeconform -strict -summary -ignore-missing-schemas
+          ~/go/bin/kubeconform -strict -summary deploy/k8s/
+          if helm template aegis deploy/helm/aegis >/dev/null 2>&1; then echo "chart rendered without required secrets"; exit 1; fi
+
+  python-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff
+      - run: ruff check integrations examples && ruff format --check integrations examples
+
   opa-test:
     runs-on: ubuntu-latest
     steps:
@@ -46,7 +134,9 @@ jobs:
       - uses: open-policy-agent/setup-opa@v2
         with:
           version: 0.68.0
-      - name: Run Rego Policy Tests
+      - name: Check Rego formatting
+        run: test -z "$(opa fmt -l ./policies)"
+      - name: Run Rego Policy Tests (includes OPA/Go parity fixture)
         run: opa test ./policies -v
 
   web-build:
@@ -100,7 +190,7 @@ jobs:
         run: |
           ready=false
           for i in $(seq 1 40); do
-            if curl -fsS http://localhost:8080/healthz | grep -q '"redis_connected":true' && curl -fsS http://localhost:3000/v1/stats >/dev/null 2>&1; then
+            if curl -fsS http://localhost:8080/readyz | grep -q '"ready":true' && curl -fsS http://localhost:8080/healthz | grep -q '"redis_connected":true' && curl -fsS http://localhost:3000/v1/stats >/dev/null 2>&1; then
               echo "Gateway, Redis & Web Proxy ready"
               ready=true
               break
@@ -113,6 +203,8 @@ jobs:
         run: |
           go run ./cmd/cli demo --scenario=rogue-agent --plain --gateway-url=http://localhost:8080
           python3 examples/test_agent.py
+          curl -fsS http://localhost:8080/readyz | tee /dev/stderr | grep -q '"ready":true'
+          curl -fsS http://localhost:8080/v1/audit/verify | grep -q '"valid":true'
           AUDIT_COUNT=$(docker compose exec -T postgres psql -U aegis -d aegis_audit -tAc "SELECT COUNT(*) FROM aegis_audit_log;")
           echo "Postgres aegis_audit_log count: $AUDIT_COUNT"
           test "$AUDIT_COUNT" -ge 10
@@ -126,7 +218,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [go-test, python-integrations, opa-test, web-build, e2e-docker]
+    needs: [go-test, govulncheck, postgres-integration, helm, python-integrations, python-lint, opa-test, web-build, e2e-docker]
     runs-on: ubuntu-latest
     permissions:
       contents: write

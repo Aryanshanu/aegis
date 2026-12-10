@@ -24,11 +24,17 @@ CREATE TABLE IF NOT EXISTS aegis_audit_log (
     council_votes JSONB NOT NULL DEFAULT '[]'::jsonb,
     payload_hash TEXT NOT NULL,
     prev_hash TEXT NOT NULL,
-    record_hash TEXT NOT NULL
+    record_hash TEXT NOT NULL,
+    output_quarantined BOOLEAN NOT NULL DEFAULT FALSE
 );
+
+-- Upgrade path for ledgers created before output scanning existed.
+ALTER TABLE aegis_audit_log ADD COLUMN IF NOT EXISTS output_quarantined BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE INDEX IF NOT EXISTS idx_aegis_audit_agent_ts ON aegis_audit_log (agent_id, timestamp DESC);
 CREATE INDEX IF NOT EXISTS idx_aegis_audit_verdict ON aegis_audit_log (verdict, timestamp DESC);
+-- Used by the gateway on startup to find the chain head and resume the chain.
+CREATE INDEX IF NOT EXISTS idx_aegis_audit_prev_hash ON aegis_audit_log (prev_hash);
 
 CREATE TABLE IF NOT EXISTS aegis_forensic_dumps (
     id BIGSERIAL PRIMARY KEY,
@@ -52,3 +58,9 @@ DROP TRIGGER IF EXISTS trg_immutable_audit_update ON aegis_audit_log;
 CREATE TRIGGER trg_immutable_audit_update
 BEFORE UPDATE OR DELETE ON aegis_audit_log
 FOR EACH ROW EXECUTE FUNCTION prevent_audit_mutation();
+
+-- Row triggers do not fire on TRUNCATE, so block it with a statement trigger.
+DROP TRIGGER IF EXISTS trg_immutable_audit_truncate ON aegis_audit_log;
+CREATE TRIGGER trg_immutable_audit_truncate
+BEFORE TRUNCATE ON aegis_audit_log
+FOR EACH STATEMENT EXECUTE FUNCTION prevent_audit_mutation();

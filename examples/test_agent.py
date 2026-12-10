@@ -9,6 +9,8 @@ import urllib.error
 import urllib.request
 
 GATEWAY = os.environ.get("AEGIS_GATEWAY_URL", "http://localhost:8080").rstrip("/")
+# Required by /v1/tokens/mint unless the gateway runs with AEGIS_DEV_MODE=true.
+ADMIN_TOKEN = os.environ.get("AEGIS_ADMIN_TOKEN", "")
 
 
 def post_json(path: str, payload: dict, token: str | None = None) -> tuple[int, dict]:
@@ -16,6 +18,8 @@ def post_json(path: str, payload: dict, token: str | None = None) -> tuple[int, 
     headers = {"Content-Type": "application/json"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
+    if ADMIN_TOKEN and path != "/v1/intercept":
+        headers["X-Aegis-Admin-Token"] = ADMIN_TOKEN
     req = urllib.request.Request(f"{GATEWAY}{path}", data=data, headers=headers, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:

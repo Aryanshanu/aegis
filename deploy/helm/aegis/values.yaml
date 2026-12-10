@@ -1,25 +1,113 @@
+# Aegis gateway Helm values. Secrets are required: either set secrets.jwtSecret and
+# secrets.adminToken (each at least 32 random characters, e.g. `openssl rand -hex 32`)
+# or point secrets.existingSecret at a Secret with keys AEGIS_JWT_SECRET and AEGIS_ADMIN_TOKEN.
+
 replicaCount: 2
 
 image:
   repository: ghcr.io/aryanshanu/aegis
-  tag: "0.1.0"
+  tag: ""            # defaults to the chart appVersion
   pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+secrets:
+  existingSecret: ""
+  jwtSecret: ""
+  adminToken: ""
+  # Optional extra keys placed in the generated Secret, e.g. OPENAI_API_KEY,
+  # ANTHROPIC_API_KEY, MISTRAL_API_KEY, AEGIS_POSTGRES_DSN, AEGIS_REDIS_PASSWORD.
+  extra: {}
+
+gateway:
+  velocityWindowSec: 10
+  maxRequestsPerWindow: 15
+  maxDenialsPerWindow: 3
+  maxPayloadBytes: 65536
+  maxTokenBudget: 100000
+  tokenBudgetWindowSec: 3600
+  enableLocalSkeptic: true
+  councilTimeoutMs: 4500
+  upstreamURL: ""
+  upstreamAllowlist: []     # URL prefixes agents may name in upstream_url
+  corsOrigins: []           # browser origins allowed to call the API
+  extraEnv: []              # additional env entries for the gateway container
+
+# OPA runs as a sidecar in the gateway pod and loads the policy from a ConfigMap.
+opa:
+  enabled: true
+  image: openpolicyagent/opa:0.68.0
+  fallbackToEmbedded: false # deny when OPA is unreachable (fail closed)
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { cpu: 500m, memory: 256Mi }
+
+# Redis is required for more than one replica: it shares velocity windows and kill-switch
+# revocations across pods. Without it each replica only knows its own revocations.
+redis:
+  addr: ""                  # e.g. aegis-redis-master:6379
+
+postgres:
+  enabled: false            # when true, AEGIS_POSTGRES_DSN must be provided via secrets
 
 service:
   type: ClusterIP
   port: 8080
 
-gateway:
-  maxRequestsPerWindow: 15
-  velocityWindowSec: 10
-  maxPayloadBytes: 65536
-  maxTokenBudget: 100000
-  enableLocalSkeptic: true
+resources:
+  requests: { cpu: 100m, memory: 128Mi }
+  limits: { cpu: "1", memory: 512Mi }
 
-opa:
+autoscaling:
   enabled: true
-  url: "http://aegis-opa:8181"
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
 
-redis:
+podDisruptionBudget:
   enabled: true
-  addr: "aegis-redis:6379"
+  minAvailable: 1
+
+networkPolicy:
+  enabled: true
+  # Pods (in any namespace matching namespaceSelector) allowed to reach the gateway.
+  # Add your ingress controller and Prometheus here if they need access.
+  ingressFrom:
+    - namespaceSelector: {}
+      podSelector:
+        matchLabels:
+          aegis.dev/client: "true"
+
+# The kill-switch daemon subscribes to Redis and isolates agent workloads.
+killswitch:
+  enabled: false            # requires redis.addr
+  isolationMode: kubernetes # lockfile | webhook | kubernetes
+  agentNamespace: ""        # namespace of agent pods; defaults to the release namespace
+  webhookURL: ""
+  resources:
+    requests: { cpu: 20m, memory: 32Mi }
+    limits: { cpu: 200m, memory: 128Mi }
+
+# Deny all traffic to and from pods labelled aegis.dev/quarantined=true (set by the
+# kill-switch daemon in kubernetes mode). Agent pods must carry aegis.agent_id=<id>.
+quarantinePolicy:
+  enabled: true
+
+serviceMonitor:
+  enabled: false            # requires the Prometheus Operator CRDs
+  interval: 30s
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile: { type: RuntimeDefault }
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: { drop: [ALL] }
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

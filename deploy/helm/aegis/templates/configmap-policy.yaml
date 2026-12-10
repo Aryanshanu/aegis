@@ -1,0 +1,11 @@
+{{- if .Values.opa.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "aegis.fullname" . }}-policy
+  labels:
+    {{- include "aegis.labels" . | nindent 4 }}
+data:
+  aegis.rego: |-
+{{ .Files.Get "files/aegis.rego" | indent 4 }}
+{{- end }}

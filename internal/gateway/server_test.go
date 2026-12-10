@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aegis-ai/aegis/internal/config"
-	"github.com/aegis-ai/aegis/internal/models"
+	"github.com/Aryanshanu/aegis/internal/config"
+	"github.com/Aryanshanu/aegis/internal/models"
 )
 
 func newTestGateway(t *testing.T) (*Server, http.Handler, string) {

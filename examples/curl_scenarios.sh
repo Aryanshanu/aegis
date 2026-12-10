@@ -3,8 +3,10 @@ set -euo pipefail
 
 GATEWAY="${AEGIS_GATEWAY_URL:-http://localhost:8080}"
 
+# AEGIS_ADMIN_TOKEN is required unless the gateway runs with AEGIS_DEV_MODE=true.
 TOKEN=$(curl -sS -X POST "$GATEWAY/v1/tokens/mint" \
   -H "Content-Type: application/json" \
+  -H "X-Aegis-Admin-Token: ${AEGIS_ADMIN_TOKEN:-}" \
   -d '{
     "agent_id": "curl-agent-1",
     "role": "analyst",

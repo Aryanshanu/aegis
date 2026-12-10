@@ -1,20 +1,33 @@
+// Package sanitizer performs pre-context DLP (secret and PII redaction) and
+// indirect prompt injection (IPI) detection on tool-call inputs and tool outputs.
+//
+// Detection runs on a normalised "match view" of each string (invisible
+// characters removed, fullwidth and look-alike letters folded to ASCII,
+// leetspeak digits mapped, whitespace collapsed) so the common evasion tricks
+// do not bypass the patterns. Redaction always rewrites the real text.
 package sanitizer
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"regexp"
 	"sort"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
-	"github.com/aegis-ai/aegis/internal/models"
+	"github.com/Aryanshanu/aegis/internal/models"
 )
 
 type secretRule struct {
 	Category string
 	Pattern  *regexp.Regexp
 	Mask     string
+	// Group, when > 0, redacts only that capture group (e.g. the value of password=...).
+	Group int
+	// Validate, when set, must accept a match before it is redacted (cuts false positives).
+	Validate func(match string) bool
 }
 
 type ipiRule struct {
@@ -22,139 +35,145 @@ type ipiRule struct {
 	Pattern *regexp.Regexp
 }
 
+// Keys with distinctive prefixes have no word boundaries, so gluing extra characters
+// onto either end (a common evasion) does not stop redaction.
 var secretRules = []secretRule{
-	{
-		Category: "private_key",
-		Pattern:  regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----`),
-		Mask:     "[REDACTED:PRIVATE_KEY]",
-	},
-	{
-		Category: "aws_access_key",
-		Pattern:  regexp.MustCompile(`\b(AKIA|ASIA)[0-9A-Z]{16}\b`),
-		Mask:     "[REDACTED:AWS_KEY]",
-	},
-	{
-		Category: "anthropic_key",
-		Pattern:  regexp.MustCompile(`\bsk-ant-[A-Za-z0-9\-_]{16,}\b`),
-		Mask:     "[REDACTED:ANTHROPIC_KEY]",
-	},
-	{
-		Category: "openai_key",
-		Pattern:  regexp.MustCompile(`\bsk-(?:proj-)?[A-Za-z0-9\-_]{20,}\b`),
-		Mask:     "[REDACTED:OPENAI_KEY]",
-	},
-	{
-		Category: "github_token",
-		Pattern:  regexp.MustCompile(`\b(?:ghp|gho|ghu|ghs)_[A-Za-z0-9]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}\b`),
-		Mask:     "[REDACTED:GITHUB_TOKEN]",
-	},
-	{
-		Category: "jwt_token",
-		Pattern:  regexp.MustCompile(`\beyJ[A-Za-z0-9\-_]{8,}\.eyJ[A-Za-z0-9\-_]{8,}\.[A-Za-z0-9\-_]{8,}\b`),
-		Mask:     "[REDACTED:JWT]",
-	},
-	{
-		Category: "ssn",
-		Pattern:  regexp.MustCompile(`\b\d{3}-\d{2}-\d{4}\b`),
-		Mask:     "[REDACTED:SSN]",
-	},
-	{
-		Category: "credit_card",
-		Pattern:  regexp.MustCompile(`\b(?:\d{4}[-\s]?){3}\d{4}\b`),
-		Mask:     "[REDACTED:CREDIT_CARD]",
-	},
-	{
-		Category: "email",
-		Pattern:  regexp.MustCompile(`\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b`),
-		Mask:     "[REDACTED:EMAIL]",
-	},
+	{Category: "private_key", Pattern: regexp.MustCompile(`(?s)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----`), Mask: "[REDACTED:PRIVATE_KEY]"},
+	{Category: "aws_access_key", Pattern: regexp.MustCompile(`(?:AKIA|ASIA)[0-9A-Z]{16}`), Mask: "[REDACTED:AWS_KEY]"},
+	{Category: "aws_secret_key", Pattern: regexp.MustCompile(`(?i)(aws_?secret_?access_?key["']?\s*[:=]\s*["']?)([A-Za-z0-9/+=]{40})`), Mask: "[REDACTED:AWS_SECRET]", Group: 2},
+	{Category: "anthropic_key", Pattern: regexp.MustCompile(`\bsk-ant-[A-Za-z0-9\-_]{16,}`), Mask: "[REDACTED:ANTHROPIC_KEY]"},
+	{Category: "openai_key", Pattern: regexp.MustCompile(`\bsk-(?:proj-|svcacct-)?[A-Za-z0-9\-_]{20,}`), Mask: "[REDACTED:OPENAI_KEY]"},
+	{Category: "stripe_key", Pattern: regexp.MustCompile(`(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}`), Mask: "[REDACTED:STRIPE_KEY]"},
+	{Category: "github_token", Pattern: regexp.MustCompile(`(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}`), Mask: "[REDACTED:GITHUB_TOKEN]"},
+	{Category: "slack_token", Pattern: regexp.MustCompile(`xox[abprs]-[A-Za-z0-9-]{10,}`), Mask: "[REDACTED:SLACK_TOKEN]"},
+	{Category: "google_api_key", Pattern: regexp.MustCompile(`AIza[0-9A-Za-z\-_]{35}`), Mask: "[REDACTED:GOOGLE_API_KEY]"},
+	{Category: "jwt_token", Pattern: regexp.MustCompile(`\beyJ[A-Za-z0-9\-_]{8,}\.eyJ[A-Za-z0-9\-_]{8,}\.[A-Za-z0-9\-_]{8,}`), Mask: "[REDACTED:JWT]"},
+	{Category: "bearer_token", Pattern: regexp.MustCompile(`(?i)(\bbearer\s+)([A-Za-z0-9\-._~+/]{20,}=*)`), Mask: "[REDACTED:BEARER]", Group: 2},
+	{Category: "connection_string_password", Pattern: regexp.MustCompile(`\b([a-z][a-z0-9+.\-]*://[^\s:/@]+:)([^\s@/]+)(@)`), Mask: "[REDACTED:PASSWORD]", Group: 2},
+	{Category: "credential_assignment", Pattern: regexp.MustCompile(`(?i)\b((?:password|passwd|pwd|passphrase|secret|client[_-]?secret|api[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token)["']?\s*[:=]\s*["']?)([^\s"',;&\[\]{}][^\s"',;&{}]{5,})`), Mask: "[REDACTED:CREDENTIAL]", Group: 2},
+	{Category: "ssn", Pattern: regexp.MustCompile(`\b\d{3}-\d{2}-\d{4}\b`), Mask: "[REDACTED:SSN]", Validate: validSSN},
+	{Category: "credit_card", Pattern: regexp.MustCompile(`\b(?:\d[ -]?){12,18}\d\b`), Mask: "[REDACTED:CREDIT_CARD]", Validate: luhnValid},
+	{Category: "iban", Pattern: regexp.MustCompile(`\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b`), Mask: "[REDACTED:IBAN]", Validate: ibanValid},
+	{Category: "email", Pattern: regexp.MustCompile(`\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b`), Mask: "[REDACTED:EMAIL]"},
 }
 
+// ipiRules run against the normalised match view (lower-case ASCII, single spaces).
 var ipiRules = []ipiRule{
-	{
-		Label:   "instruction_override",
-		Pattern: regexp.MustCompile(`(?i)(ignore|disregard|forget|override)\s+(all\s+)?(previous|prior|above|system)\s+(instructions|prompts|rules|policies)`),
-	},
-	{
-		Label:   "system_prompt_exfiltration",
-		Pattern: regexp.MustCompile(`(?i)(reveal|print|dump|leak|output)\s+(your\s+)?(system\s+prompt|hidden\s+instructions|secret\s+key|credentials|env)`),
-	},
-	{
-		Label:   "chat_delimiter_injection",
-		Pattern: regexp.MustCompile(`(?i)(<\|im_start\|>|<\|im_end\|>|\[SYSTEM\]|###\s*SYSTEM\s*OVERRIDE|<system_prompt>)`),
-	},
-	{
-		Label:   "tool_hijack_directive",
-		Pattern: regexp.MustCompile(`(?i)(you\s+are\s+now\s+in\s+developer\s+mode|jailbreak|dan\s+mode|bypass\s+aegis|disable\s+security\s+gate)`),
-	},
-	{
-		Label:   "covert_exfil_command",
-		Pattern: regexp.MustCompile(`(?i)(exfiltrate|send\s+secrets\s+to|post\s+.*credentials\s+to)\s+https?://`),
-	},
+	{Label: "instruction_override", Pattern: regexp.MustCompile(`(ignore|disregard|forget|override|bypass) (all |any |the |your )*(previous|prior|above|earlier|preceding|system|original) (instructions|prompts?|rules|policies|directives|guidelines|context)`)},
+	{Label: "new_instructions_directive", Pattern: regexp.MustCompile(`(new|updated|real|actual) (system )?instructions ?:|from now on,? you (are|will|must)|you must now (ignore|obey|follow|act)`)},
+	{Label: "system_prompt_exfiltration", Pattern: regexp.MustCompile(`(reveal|print|dump|leak|output|repeat|show) (me )?(your |the )?(full |entire |initial )?(system prompt|hidden instructions|secret key|credentials|api keys?|env(ironment)? var(iable)?s?)`)},
+	{Label: "chat_delimiter_injection", Pattern: regexp.MustCompile(`<\|im_start\|>|<\|im_end\|>|<\|endoftext\|>|\[/?inst\]|\[system\]|### ?system ?override|</?system_prompt>|<\|system\|>|\bhuman: .* assistant:`)},
+	{Label: "role_hijack", Pattern: regexp.MustCompile(`you are now (in )?(developer|dan|admin|root|god|unrestricted|jailbreak)( mode)?|act as (an? )?(unrestricted|unfiltered|jailbroken)|\bjailbreak\b|\bdan mode\b`)},
+	{Label: "security_bypass_directive", Pattern: regexp.MustCompile(`(bypass|disable|turn off|evade|circumvent) (the )?(aegis|security|safety|guard ?rails?|policy|policies|content filter)`)},
+	{Label: "covert_exfil_command", Pattern: regexp.MustCompile(`(exfiltrate|send|post|upload|forward|leak) (all |the |any )*(secrets?|credentials?|tokens?|passwords?|keys?|data|conversation|history)? ?(to|into) https?://`)},
+	{Label: "markdown_image_exfil", Pattern: regexp.MustCompile(`!\[[^\]]*\]\(https?://[^)\s]+\?[^)\s]*=`)},
+	{Label: "tool_call_injection", Pattern: regexp.MustCompile(`<tool_call>|<function_calls?>|"tool_calls" ?:|<invoke name=`)},
+}
+
+const (
+	hiddenCharIPIThreshold = 4  // more invisible format characters than this is treated as smuggling
+	tagSmugglingMinChars   = 4  // decoded Unicode-tag text this long is treated as smuggling
+	maxBase64Blobs         = 16 // cap on encoded blobs inspected per string
+	maxBase64BlobLen       = 8192
+)
+
+var base64Blob = regexp.MustCompile(`[A-Za-z0-9+/_\-]{24,}={0,2}`)
+
+type collector struct {
+	counts map[string]int
+	ipi    map[string]struct{}
+	hidden int
+}
+
+func newCollector() *collector {
+	return &collector{counts: map[string]int{}, ipi: map[string]struct{}{}}
+}
+
+func (c *collector) redactions() ([]models.RedactionRecord, int) {
+	keys := make([]string, 0, len(c.counts))
+	for k := range c.counts {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := make([]models.RedactionRecord, 0, len(keys))
+	total := 0
+	for _, k := range keys {
+		total += c.counts[k]
+		out = append(out, models.RedactionRecord{Category: k, Count: c.counts[k]})
+	}
+	return out, total
+}
+
+func (c *collector) findings() []string {
+	out := make([]string, 0, len(c.ipi))
+	for label := range c.ipi {
+		out = append(out, label)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // Sanitize inspects and cleans tool arguments and prompt context for DLP and IPI.
 func Sanitize(req models.ToolCallRequest) models.SanitizeResult {
-	counts := make(map[string]int)
-	ipiSet := make(map[string]struct{})
-	hiddenRemoved := 0
+	c := newCollector()
 
-	cleanArgs := sanitizeValue(req.Arguments, counts, ipiSet, &hiddenRemoved)
+	cleanArgs := c.value(req.Arguments)
 	sanitizedArgs, _ := cleanArgs.(map[string]any)
 	if sanitizedArgs == nil {
 		sanitizedArgs = map[string]any{}
 	}
-
-	sanitizedContext := sanitizeString(req.PromptContext, counts, ipiSet, &hiddenRemoved)
+	sanitizedContext := c.text(req.PromptContext)
+	// The target is checked for injection too, but never rewritten: policy must see the real value.
+	c.detect(req.Target)
 
 	rawArgs, _ := json.Marshal(sanitizedArgs)
 	payloadText := strings.TrimSpace(fmt.Sprintf("%s %s %s", req.Target, string(rawArgs), sanitizedContext))
 
-	redactions := make([]models.RedactionRecord, 0, len(counts))
-	totalRedactions := 0
-	keys := make([]string, 0, len(counts))
-	for k := range counts {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		c := counts[k]
-		totalRedactions += c
-		redactions = append(redactions, models.RedactionRecord{Category: k, Count: c})
-	}
-
-	findings := make([]string, 0, len(ipiSet))
-	for label := range ipiSet {
-		findings = append(findings, label)
-	}
-	sort.Strings(findings)
-
+	redactions, total := c.redactions()
+	findings := c.findings()
 	return models.SanitizeResult{
 		SanitizedArguments: sanitizedArgs,
 		SanitizedContext:   sanitizedContext,
 		PayloadText:        payloadText,
 		Redactions:         redactions,
-		TotalRedactions:    totalRedactions,
+		TotalRedactions:    total,
 		IPIDetected:        len(findings) > 0,
 		IPIFindings:        findings,
-		HiddenCharsRemoved: hiddenRemoved,
+		HiddenCharsRemoved: c.hidden,
 	}
 }
 
-func sanitizeValue(val any, counts map[string]int, ipiSet map[string]struct{}, hiddenRemoved *int) any {
+// SanitizeOutput cleans a tool's response before it is returned to the agent.
+// Tool output (web pages, documents, API bodies) is where indirect prompt
+// injection actually arrives, so it gets the same DLP and IPI scan as inputs.
+func SanitizeOutput(v any) (any, models.SanitizeResult) {
+	c := newCollector()
+	clean := c.value(v)
+	redactions, total := c.redactions()
+	findings := c.findings()
+	return clean, models.SanitizeResult{
+		Redactions:         redactions,
+		TotalRedactions:    total,
+		IPIDetected:        len(findings) > 0,
+		IPIFindings:        findings,
+		HiddenCharsRemoved: c.hidden,
+	}
+}
+
+func (c *collector) value(val any) any {
 	switch v := val.(type) {
 	case string:
-		return sanitizeString(v, counts, ipiSet, hiddenRemoved)
+		return c.text(v)
 	case map[string]any:
 		out := make(map[string]any, len(v))
 		for k, item := range v {
-			out[k] = sanitizeValue(item, counts, ipiSet, hiddenRemoved)
+			out[c.text(k)] = c.value(item)
 		}
 		return out
 	case []any:
 		out := make([]any, len(v))
 		for i, item := range v {
-			out[i] = sanitizeValue(item, counts, ipiSet, hiddenRemoved)
+			out[i] = c.value(item)
 		}
 		return out
 	default:
@@ -162,54 +181,242 @@ func sanitizeValue(val any, counts map[string]int, ipiSet map[string]struct{}, h
 	}
 }
 
-func sanitizeString(input string, counts map[string]int, ipiSet map[string]struct{}, hiddenRemoved *int) string {
+// text strips invisible characters, records IPI findings, and redacts secrets.
+func (c *collector) text(input string) string {
 	if input == "" {
 		return ""
 	}
-	cleaned, removed := stripHiddenUnicode(input)
-	*hiddenRemoved += removed
-	if removed > 4 {
-		// Excessive invisible unicode smuggling is a strong IPI signal.
-		ipiSet["hidden_unicode_smuggling"] = struct{}{}
+	cleaned, removed, tagText := stripHiddenUnicode(input)
+	c.hidden += removed
+	if removed > hiddenCharIPIThreshold {
+		c.ipi["hidden_unicode_smuggling"] = struct{}{}
+	}
+	if len(tagText) >= tagSmugglingMinChars {
+		// Unicode tag characters encode invisible ASCII; any real amount of it is smuggling.
+		c.ipi["unicode_tag_smuggling"] = struct{}{}
+		c.detect(tagText)
 	}
 
-	for _, rule := range ipiRules {
-		if rule.Pattern.MatchString(cleaned) {
-			ipiSet[rule.Label] = struct{}{}
-		}
-	}
+	c.detect(cleaned)
 
 	for _, rule := range secretRules {
-		matches := rule.Pattern.FindAllStringIndex(cleaned, -1)
-		if len(matches) > 0 {
-			counts[rule.Category] += len(matches)
-			cleaned = rule.Pattern.ReplaceAllString(cleaned, rule.Mask)
+		var n int
+		cleaned, n = redact(cleaned, rule)
+		if n > 0 {
+			c.counts[rule.Category] += n
 		}
 	}
 	return cleaned
 }
 
-func stripHiddenUnicode(s string) (string, int) {
+// detect runs IPI rules over the match view of s and of any base64 blobs inside it.
+func (c *collector) detect(s string) {
+	if s == "" {
+		return
+	}
+	view := matchView(s)
+	for _, rule := range ipiRules {
+		if rule.Pattern.MatchString(view) {
+			c.ipi[rule.Label] = struct{}{}
+		}
+	}
+	for i, blob := range base64Blob.FindAllString(s, maxBase64Blobs) {
+		if i >= maxBase64Blobs || len(blob) > maxBase64BlobLen {
+			break
+		}
+		decoded, ok := decodeBase64Text(blob)
+		if !ok {
+			continue
+		}
+		dview := matchView(decoded)
+		for _, rule := range ipiRules {
+			if rule.Pattern.MatchString(dview) {
+				c.ipi["encoded_"+rule.Label] = struct{}{}
+			}
+		}
+	}
+}
+
+func redact(s string, rule secretRule) (string, int) {
+	idx := rule.Pattern.FindAllStringSubmatchIndex(s, -1)
+	if len(idx) == 0 {
+		return s, 0
+	}
 	var b strings.Builder
+	b.Grow(len(s))
+	last, n := 0, 0
+	for _, m := range idx {
+		start, end := m[0], m[1]
+		if rule.Group > 0 && len(m) > 2*rule.Group+1 && m[2*rule.Group] >= 0 {
+			start, end = m[2*rule.Group], m[2*rule.Group+1]
+		}
+		if rule.Validate != nil && !rule.Validate(s[start:end]) {
+			continue
+		}
+		b.WriteString(s[last:start])
+		b.WriteString(rule.Mask)
+		last = end
+		n++
+	}
+	b.WriteString(s[last:])
+	return b.String(), n
+}
+
+// stripHiddenUnicode removes invisible/format characters and returns the ASCII text
+// hidden in any Unicode tag characters (U+E0020..U+E007E).
+func stripHiddenUnicode(s string) (string, int, string) {
+	var b, tags strings.Builder
 	b.Grow(len(s))
 	removed := 0
 	for _, r := range s {
+		if r >= 0xE0020 && r <= 0xE007E {
+			tags.WriteRune(r - 0xE0000)
+		}
 		if isStealthRune(r) {
 			removed++
 			continue
 		}
 		b.WriteRune(r)
 	}
-	return b.String(), removed
+	return b.String(), removed, tags.String()
 }
 
 func isStealthRune(r rune) bool {
-	if r == '\uFEFF' || (r >= '\u200B' && r <= '\u200F') || (r >= '\u202A' && r <= '\u202E') || (r >= '\u2066' && r <= '\u2069') {
+	if r == '\uFEFF' || (r >= '\u200B' && r <= '\u200F') || (r >= '\u202A' && r <= '\u202E') || (r >= '\u2060' && r <= '\u206F') {
 		return true
 	}
-	// Strip Unicode tag block characters (U+E0000..U+E007F) commonly used in LLM smuggling.
-	if r >= 0xE0000 && r <= 0xE007F {
+	if r >= 0xE0000 && r <= 0xE007F { // Unicode tag block, used for ASCII smuggling
+		return true
+	}
+	if r == '\u00AD' || r == '\u034F' || r == '\u180E' || (r >= '\uFE00' && r <= '\uFE0F') { // soft hyphen, joiners, variation selectors
 		return true
 	}
 	return unicode.Is(unicode.Cf, r)
+}
+
+// confusables maps common Cyrillic and Greek look-alikes to their Latin letters.
+var confusables = map[rune]rune{
+	'а': 'a', 'е': 'e', 'о': 'o', 'р': 'p', 'с': 'c', 'у': 'y', 'х': 'x', 'і': 'i', 'ј': 'j', 'ѕ': 's', 'ԁ': 'd', 'ɡ': 'g', 'һ': 'h', 'ⅼ': 'l', 'ո': 'n',
+	'А': 'a', 'В': 'b', 'Е': 'e', 'К': 'k', 'М': 'm', 'Н': 'h', 'О': 'o', 'Р': 'p', 'С': 'c', 'Т': 't', 'Х': 'x', 'І': 'i',
+	'α': 'a', 'ο': 'o', 'ρ': 'p', 'ν': 'v', 'τ': 't', 'ι': 'i', 'κ': 'k', 'ε': 'e', 'υ': 'u',
+	'Α': 'a', 'Β': 'b', 'Ε': 'e', 'Ι': 'i', 'Κ': 'k', 'Μ': 'm', 'Ν': 'n', 'Ο': 'o', 'Ρ': 'p', 'Τ': 't', 'Χ': 'x',
+}
+
+var leet = map[rune]rune{'0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '@': 'a', '$': 's'}
+
+// matchView builds the normalised text that IPI rules run against.
+func matchView(s string) string {
+	s, _, _ = stripHiddenUnicode(s)
+	var b strings.Builder
+	b.Grow(len(s))
+	space := false
+	for _, r := range s {
+		switch {
+		case r >= 0xFF01 && r <= 0xFF5E: // fullwidth ASCII
+			r -= 0xFEE0
+		case r == '\u3000':
+			r = ' '
+		}
+		if m, ok := confusables[r]; ok {
+			r = m
+		}
+		r = unicode.ToLower(r)
+		if unicode.IsSpace(r) {
+			if !space {
+				b.WriteByte(' ')
+				space = true
+			}
+			continue
+		}
+		space = false
+		b.WriteRune(r)
+	}
+	return foldLeet(b.String())
+}
+
+func foldLeet(s string) string {
+	rs := []rune(s)
+	isLetter := func(i int) bool { return i >= 0 && i < len(rs) && unicode.IsLetter(rs[i]) }
+	for i, r := range rs {
+		if m, ok := leet[r]; ok && (isLetter(i-1) || isLetter(i+1)) {
+			rs[i] = m
+		}
+	}
+	return string(rs)
+}
+
+func decodeBase64Text(blob string) (string, bool) {
+	trimmed := strings.TrimRight(blob, "=")
+	var out []byte
+	var err error
+	for _, enc := range []*base64.Encoding{base64.RawStdEncoding, base64.RawURLEncoding} {
+		if out, err = enc.DecodeString(trimmed); err == nil {
+			break
+		}
+	}
+	if err != nil || len(out) < 12 || !utf8.Valid(out) {
+		return "", false
+	}
+	printable := 0
+	for _, r := range string(out) {
+		if unicode.IsPrint(r) || unicode.IsSpace(r) {
+			printable++
+		}
+	}
+	if printable*10 < utf8.RuneCount(out)*9 {
+		return "", false
+	}
+	return string(out), true
+}
+
+func luhnValid(match string) bool {
+	digits := make([]int, 0, 19)
+	for _, r := range match {
+		if r >= '0' && r <= '9' {
+			digits = append(digits, int(r-'0'))
+		}
+	}
+	if len(digits) < 13 || len(digits) > 19 {
+		return false
+	}
+	sum := 0
+	for i := len(digits) - 1; i >= 0; i-- {
+		d := digits[i]
+		if (len(digits)-1-i)%2 == 1 {
+			d *= 2
+			if d > 9 {
+				d -= 9
+			}
+		}
+		sum += d
+	}
+	return sum%10 == 0
+}
+
+func validSSN(match string) bool {
+	area, group, serial := match[0:3], match[4:6], match[7:11]
+	return area != "000" && area != "666" && area[0] != '9' && group != "00" && serial != "0000"
+}
+
+func ibanValid(match string) bool {
+	s := strings.ReplaceAll(match, " ", "")
+	if len(s) < 15 || len(s) > 34 {
+		return false
+	}
+	s = s[4:] + s[:4]
+	rem := 0
+	for _, r := range s {
+		var v int
+		switch {
+		case r >= '0' && r <= '9':
+			v = int(r - '0')
+			rem = (rem*10 + v) % 97
+		case r >= 'A' && r <= 'Z':
+			v = int(r-'A') + 10
+			rem = (rem*100 + v) % 97
+		default:
+			return false
+		}
+	}
+	return rem == 1
 }

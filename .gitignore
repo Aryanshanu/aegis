@@ -39,3 +39,4 @@ Thumbs.db
 
 # Forensic dumps & runtime lockfiles
 forensics/
+.ruff_cache/

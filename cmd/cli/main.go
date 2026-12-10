@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -11,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aegis-ai/aegis/internal/config"
-	"github.com/aegis-ai/aegis/internal/gateway"
-	"github.com/aegis-ai/aegis/internal/models"
+	"github.com/Aryanshanu/aegis/internal/config"
+	"github.com/Aryanshanu/aegis/internal/gateway"
+	"github.com/Aryanshanu/aegis/internal/models"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )
@@ -65,7 +67,38 @@ var (
 	mutedStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#94A3B8"))
 )
 
+// adminTransport adds the operator admin token to every request the CLI makes.
+// It uses X-Aegis-Admin-Token so it never collides with an agent's Authorization bearer.
+type adminTransport struct {
+	token string
+	next  http.RoundTripper
+}
+
+func (t adminTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if t.token != "" && r.Header.Get("X-Aegis-Admin-Token") == "" {
+		r = r.Clone(r.Context())
+		r.Header.Set("X-Aegis-Admin-Token", t.token)
+	}
+	return t.next.RoundTrip(r)
+}
+
+func useAdminToken(token string) {
+	http.DefaultTransport = adminTransport{token: token, next: http.DefaultTransport}
+}
+
+func randomToken() string {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(b)
+}
+
 func main() {
+	// Operators pass the control-plane token via AEGIS_ADMIN_TOKEN when targeting a real gateway.
+	if tok := strings.TrimSpace(os.Getenv("AEGIS_ADMIN_TOKEN")); tok != "" {
+		useAdminToken(tok)
+	}
 	if len(os.Args) > 1 && os.Args[1] == "demo" {
 		runDemoCommand(os.Args[2:])
 		return
@@ -108,6 +141,10 @@ func runDemoCommand(args []string) {
 		cfg.OPAURL = ""
 		cfg.RedisAddr = ""
 		cfg.PostgresDSN = ""
+		// The in-process demo gateway gets its own random secrets instead of dev mode.
+		cfg.JWTSecret = randomToken()
+		cfg.AdminToken = randomToken()
+		useAdminToken(cfg.AdminToken)
 
 		srv := gateway.NewServer(cfg)
 		defer srv.Close()

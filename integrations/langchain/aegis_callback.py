@@ -16,6 +16,7 @@ from integrations.client import AegisClient
 try:
     from langchain_core.callbacks import BaseCallbackHandler
 except ImportError:  # pragma: no cover - optional dependency
+
     class BaseCallbackHandler:  # type: ignore[no-redef]
         """Minimal drop-in base when langchain-core is not installed."""
 
