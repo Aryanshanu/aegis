@@ -1,192 +1,245 @@
-# 🛡️ Aegis: Zero-Trust Governance for Autonomous AI Agents
+<p align="center">
+  <a href="https://aryanshanu.github.io/aegis/"><img src="docs/assets/banner.png" alt="Aegis: the policy gate and kill switch for AI agents" width="100%"></a>
+</p>
 
-[![Go Report Card](https://goreportcard.com/badge/github.com/Aryanshanu/aegis)](https://goreportcard.com/report/github.com/Aryanshanu/aegis)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![CI](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF.svg)](.github/workflows/ci.yml)
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-0B5CAD.svg)](https://aryanshanu.github.io/aegis/)
+<p align="center">
+  <a href="https://github.com/Aryanshanu/aegis/actions/workflows/ci.yml"><img src="https://github.com/Aryanshanu/aegis/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://goreportcard.com/report/github.com/Aryanshanu/aegis"><img src="https://goreportcard.com/badge/github.com/Aryanshanu/aegis" alt="Go Report Card"></a>
+  <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/Aryanshanu/aegis?color=23215A" alt="Go version"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-23215A" alt="MIT license"></a>
+  <a href="https://aryanshanu.github.io/aegis/"><img src="https://img.shields.io/badge/try_it-live_console-C8305F" alt="Live console"></a>
+</p>
 
-**▶ Try it in your browser:** [aryanshanu.github.io/aegis](https://aryanshanu.github.io/aegis/) — an in-browser simulation of the gateway, including the HR vs Finance policy-gate playground. No install needed.
+<p align="center">
+  <b><a href="https://aryanshanu.github.io/aegis/">Try to break it</a></b>
+  &nbsp;&nbsp;|&nbsp;&nbsp;
+  <a href="#quick-start">Quick start</a>
+  &nbsp;&nbsp;|&nbsp;&nbsp;
+  <a href="#how-it-works">How it works</a>
+  &nbsp;&nbsp;|&nbsp;&nbsp;
+  <a href="docs/OPERATIONS.md">Run it in production</a>
+</p>
 
-![Aegis Demo GIF](./docs/assets/demo-killswitch.gif)
+---
 
-**Stop autonomous AI agents from going rogue.**
+Give an LLM agent a SQL connection, a shell or an HTTP client and it becomes the most privileged and least predictable account in your company. One poisoned web page, one hallucinated argument, one prompt injection, and it reads payroll, drops a table or posts your customers to a webhook.
 
-Aegis is an out-of-band, Zero-Trust governance engine, policy gate, and automated kill-switch for multi-agent systems. We don't build agents; we build the immune system that keeps them from destroying your infrastructure.
+**Aegis is a gateway that sits between your agents and their tools.** Every tool call is checked against the agent's scope, scrubbed of secrets, screened for injected instructions on the way in *and* on the way out, and reviewed by a council of models when it's risky. When an agent goes rogue, its credentials are revoked in well under 50 milliseconds. The agent never sees the policy, only the verdict.
 
-> "We do not build agents. We build the immune system that keeps them from destroying your company."
+```text
+HR agent ──▶ read_doc finance/payroll-2026.xlsx            DENY_POLICY  target_not_allowed
+HR agent ──▶ read_doc finance/bonus-pool.xlsx              DENY_POLICY  target_not_allowed
+HR agent ──▶ read_doc finance/../finance/board-pack.pdf    KILL_SWITCH  repeated_policy_denials (3 in 10s)
+                                                           token revoked in 0.24 ms
+```
+<sub>Real output from the gateway in this repo. You can replay it in the <a href="https://aryanshanu.github.io/aegis/">live console</a>.</sub>
 
-## 🚨 The Problem
-When you give LLM agents tools (code execution, DB access, APIs), they become massive security liabilities:
-* **Indirect Prompt Injection (IPI):** Targets hijack agents via malicious tool outputs or hidden Unicode payloads.
-* **Scope Creep & Hallucination:** Agents hallucinate and execute out-of-bounds actions outside their scoped permissions.
-* **Data Exfiltration:** Agents send internal PII and cloud secrets (AWS keys, API tokens, JWTs) to external LLM providers.
-* **Infinite Loops & DoS:** Rogue agents burn through API credits and compute resources in minutes.
+## See it work
 
-## 💡 The Solution
-Aegis sits between your Agent Framework (LangChain, AutoGen, CrewAI, or custom agents) and the Execution Environment / LLM Provider. It intercepts *every* tool call and enforces strict multi-layered security:
+<a href="https://aryanshanu.github.io/aegis/"><img src="docs/assets/console.png" alt="The Aegis console: an HR agent probing finance data is isolated on its third attempt" width="100%"></a>
 
-1. 🛡️ **Deterministic Policy Gate (OPA):** Open Policy Agent / Rego enforces strict Rules of Engagement (RoE) mapped to each agent's scoped JWT.
-2. 🧠 **Asymmetric LLM Council:** High-risk tool calls fan out to diverse models (OpenAI, Anthropic, Mistral, Ollama/vLLM, plus a deterministic local skeptic). **One veto halts execution**, and an unreachable or confused judge counts as a veto.
-3. ⚡ **Automated Kill Switch:** Instantly revokes credentials, severs execution access, broadcasts isolation signals, and dumps forensic state in **<50ms**.
-4. 📊 **Real-Time Anomaly Engine:** Redis-backed velocity, payload size, budget, and semantic drift heuristics catch rogue loops before execution.
-5. 🧼 **Sanitizer & DLP, both directions:** Masks PII and secrets (cloud keys, tokens, passwords, Luhn-valid cards, IBANs) and detects prompt injection, including fullwidth, homoglyph, leetspeak, zero-width, base64 and Unicode-tag evasions. **Tool outputs are scanned too**: a web page or document carrying injected instructions is withheld before it reaches the model.
-6. 📜 **Immutable Audit Trail:** Hash-chained, append-only PostgreSQL ledger recording every decision; every field is covered by the hash and `GET /v1/audit/verify` proves the chain is intact.
-7. 📈 **Operable:** Prometheus `/metrics` (latency histogram, verdicts), `/readyz` dependency checks, a Grafana SOC dashboard, alert rules, and a Helm chart with an OPA sidecar and a kill-switch NetworkPolicy that cuts a compromised agent off the network.
+The [project site](https://aryanshanu.github.io/aegis/) runs Aegis's rules in your browser. It has sixteen attacks you can launch with one click, or you can write your own request. You see each of the nine checks pass or fail, what the tool actually received, and a SHA-256 audit chain you can tamper with to watch verification catch it. The browser engine is a port of the Go gateway, and CI checks that it gives the same verdict on every scenario.
 
-## 🏗️ Architecture
+## What it stops
+
+| Threat | What Aegis does |
+| --- | --- |
+| **Scope creep** | Denies tools and targets outside the agent's token, including traversal tricks like `finance/../hr` and NUL bytes. OPA policy with an embedded Go twin, kept in lockstep by a shared test fixture. |
+| **Prompt injection, both directions** | Blocks instruction overrides in the request, and **withholds tool output that carries them**, so a poisoned web page never reaches the model. Sees through look-alike letters, leetspeak, zero-width characters, base64 and Unicode-tag smuggling. |
+| **Data leaks** | Masks cloud keys, tokens, passwords, connection strings, cards (Luhn-checked), IBANs, SSNs and emails before they leave your boundary or enter the model's context. |
+| **Agents promoting themselves** | An agent can raise its own risk label but never lower it, and can't choose where traffic is forwarded. Redirects are never followed. |
+| **Hallucinated or malicious actions** | Risky calls go to a council of different models (OpenAI, Anthropic, Mistral, Ollama) plus a deterministic skeptic. One veto blocks the call, and a judge that times out counts as a veto. |
+| **Runaway agents** | Velocity limits, loop detection, token budgets, behaviour drift and repeated denials all trip a kill switch that revokes the agent *and the exact token it used*. On Kubernetes, its pods are cut off at the network layer. |
+| **Covering tracks** | Append-only PostgreSQL ledger with a SHA-256 chain over every field. `GET /v1/audit/verify` proves nothing was edited, removed or reordered. |
+
+Everything fails closed. If OPA, Redis or a judge model is down, calls are denied, not waved through.
+
+## Quick start
+
+You need Docker. The local stack runs in dev mode, so you don't have to generate secrets.
+
+```bash
+git clone https://github.com/Aryanshanu/aegis && cd aegis
+docker compose up -d --build        # gateway :8080, dashboard :3000, OPA, Redis, PostgreSQL
+python examples/test_agent.py       # a safe call, three attacks, then a call from the isolated agent
+```
+
+Then send your own call:
+
+```bash
+TOKEN=$(curl -s localhost:8080/v1/tokens/mint -d '{"agent_id":"hr-agent","allowed_tools":["read_doc"],"allowed_targets":["hr/"],"max_risk":"medium"}' | jq -r .token)
+
+curl -s localhost:8080/v1/intercept -H "Authorization: Bearer $TOKEN" \
+  -d '{"tool":"read_doc","target":"finance/payroll-2026.xlsx"}' | jq '{verdict, reasons}'
+```
+
+```json
+{ "verdict": "DENY_POLICY", "reasons": ["target_not_allowed"] }
+```
+
+Open [localhost:3000](http://localhost:3000) for the live governance dashboard.
+
+## Plug it into your agent
+
+<table>
+<tr><td width="50%" valign="top">
+
+**Go**
+
+```go
+import "github.com/Aryanshanu/aegis/pkg/aegis"
+
+client := aegis.NewClient(url, agentToken)
+resp, err := client.Execute(ctx, aegis.ToolCallRequest{
+    Tool:   "read_doc",
+    Target: "hr/handbook/leave-policy",
+})
+if errors.Is(err, aegis.ErrBlocked) {
+    log.Println(resp.Verdict, resp.Reasons)
+}
+```
+
+</td><td width="50%" valign="top">
+
+**Python**
+
+```python
+from integrations import AegisClient, AegisSecurityError
+
+aegis = AegisClient(url, agent_token=TOKEN)
+try:
+    aegis.intercept(tool="execute_sql",
+                    target="finance/ledger",
+                    arguments={"sql": "SELECT ..."},
+                    raise_on_quarantine=True)
+except AegisSecurityError as blocked:
+    print(blocked.verdict, blocked.reasons)
+```
+
+</td></tr>
+</table>
+
+Callbacks for **LangChain**, **AutoGen** and **CrewAI** live in [`integrations/`](integrations/README.md). Any other framework only needs one HTTP call: `POST /v1/intercept` with the agent's bearer token.
+
+## How it works
+
+Aegis runs nine checks in a fixed order. The cheap, certain ones come first, and model review only runs when it's needed.
+
 ```mermaid
-graph TD
-    Agent[Agent Framework] -->|Tool Call + Scoped JWT| Gateway[Aegis Gateway]
-    Gateway -->|1. Sanitize & PII Redact| Sanitizer[Sanitizer & IPI Guard]
-    Sanitizer -->|2. Verify JWT & Scopes| PDP[OPA Policy Gate]
-    PDP -->|3. Check Velocity & Drift| Anomaly[Anomaly Engine / Redis]
-    Anomaly -->|4. High Risk?| Council[Asymmetric LLM Council]
-    Council -->|Vetoed| KillSwitch[🚨 KILL SWITCH <50ms]
-    Council -->|Approved| Sandbox[Execution Sandbox / Upstream]
-    Sandbox -->|5. Scan tool output| OutputScan[Output DLP & IPI quarantine]
-    OutputScan --> Agent
-    PDP -->|Denied| Audit[PostgreSQL Audit Ledger]
-    PDP -->|Repeated denials| KillSwitch
-    Anomaly -->|Over Limit| KillSwitch
-    KillSwitch --> Audit
+flowchart LR
+    A[Agent] -->|tool call + scoped JWT| V[1 Validate]
+    V --> S[2 Scrub secrets]
+    S --> I[3 Verify token]
+    I --> J[4 Screen for injection]
+    J --> P[5 OPA policy]
+    P --> B[6 Behaviour]
+    B --> C[7 LLM council]
+    C --> X[8 Execute]
+    X --> O[9 Screen output]
+    O -->|scrubbed result| A
+    P -. repeated denials .-> K[[Kill switch]]
+    B -. loop, burst, budget .-> K
+    C -. veto .-> K
+    K --> L[(Hash-chained audit ledger)]
+    O --> L
 ```
 
-## 🚀 Quick Start (60-Second Magic)
+| Stage | Package | What it does |
+| --- | --- | --- |
+| 1. Validate | `internal/gateway` | Rejects malformed or oversized calls (2 MiB cap) |
+| 2. Scrub | `internal/sanitizer` | Masks secrets and PII, strips invisible characters, classifies risk |
+| 3. Identify | `internal/auth`, `internal/killswitch` | HS256 JWT (issuer and expiry required, 24 h cap); isolated agents and revoked tokens stop here |
+| 4. Screen | `internal/sanitizer` | Normalises evasions, then matches injection patterns, including decoded base64 |
+| 5. Policy | `internal/policy`, `policies/aegis.rego` | Tool, target and risk ceiling against the token; denials are counted |
+| 6. Behaviour | `internal/anomaly` | Velocity, loops, token budget, read-to-destroy drift, per agent, shared through Redis |
+| 7. Council | `internal/council` | Diverse models plus a local skeptic; single veto, fail closed |
+| 8. Execute | `internal/gateway` | Forwards only the scrubbed request to an allow-listed upstream |
+| 9. Screen output | `internal/sanitizer` | Withholds injected tool output (`output_quarantined`) and masks leaked secrets |
 
-### Option 1: Zero-Config Interactive CLI Demo
-See Aegis intercept, sanitize, veto, and isolate a rogue agent in under 5 seconds with zero external dependencies:
-```bash
-go run ./cmd/cli demo --scenario=rogue-agent
-```
+## Built to be trusted
 
-### Option 2: One-Line Installer / Full Docker Stack
-Launch the full distributed stack (**Gateway + KillSwitch Daemon + OPA + Redis + PostgreSQL + React Dashboard**):
+| | |
+| --- | --- |
+| **Fast** | A full decision takes about **0.24 ms** on GitHub's runners (`make bench`). A test fails the build if isolating an agent takes 50 ms or more. |
+| **Tested** | More than 70 Go tests with the race detector, fuzzing of the sanitizer and policy, a real-PostgreSQL ledger test, Python integration tests against a real gateway binary, and a full Docker end-to-end run. |
+| **Policy parity** | `policies/testdata/parity/data.json` runs against both OPA and the embedded Go policy, so they can't drift apart. |
+| **Supply chain** | govulncheck, staticcheck and Trivy run in CI. Dependabot keeps dependencies current. |
+| **Secure by default** | The gateway refuses to start with default or short secrets unless you opt into dev mode. Every management route needs an admin token. Secrets rotate with no downtime. |
 
-```bash
-curl -sSL https://raw.githubusercontent.com/Aryanshanu/aegis/main/install.sh | bash
-# Or from a local clone:
-docker compose up --build
-```
+## Run it in production
 
-- **Governance Dashboard:** `http://localhost:3000`
-- **Aegis Gateway:** `http://localhost:8080`
-- **OPA Server:** `http://localhost:8181`
-
-### Option 3: Kubernetes (Helm)
 ```bash
 helm install aegis deploy/helm/aegis -n aegis-system --create-namespace \
   --set secrets.jwtSecret=$(openssl rand -hex 32) \
   --set secrets.adminToken=$(openssl rand -hex 32) \
   --set redis.addr=my-redis:6379 --set killswitch.enabled=true
 ```
-The chart runs OPA as a sidecar, autoscales the gateway, and installs a NetworkPolicy that drops all traffic for any agent pod the kill switch labels `aegis.dev/quarantined=true`. Agent pods need the label `aegis.agent_id=<id>`. See [docs/OPERATIONS.md](docs/OPERATIONS.md) for the production checklist, metrics and runbooks.
 
-### Option 4: Local Dev Mode
-```bash
-# Start the Gateway (dev mode: open control plane, dev JWT secret; local use only)
-AEGIS_DEV_MODE=true go run ./cmd/gateway
+The chart runs OPA as a sidecar and autoscales the gateway. It also installs a NetworkPolicy that drops all traffic for any agent pod the kill switch labels `aegis.dev/quarantined=true`. Prometheus metrics, a [Grafana dashboard](deploy/grafana/aegis-soc.json) and [alert rules](deploy/prometheus/aegis-alerts.yml) ship in the repo. The [operations guide](docs/OPERATIONS.md) has the production checklist, the full configuration reference and incident runbooks.
 
-# In another terminal, start the React Dashboard
-cd web && npm install && npm run dev
-
-# Or launch the live terminal console
-go run ./cmd/cli
-```
-
-## 🧩 Drop-In Framework Integrations (3 Lines)
-
-### LangChain
-```python
-from integrations.langchain.aegis_callback import AegisCallbackHandler
-
-aegis_handler = AegisCallbackHandler(gateway_url="http://localhost:8080", agent_token="eyJ...")
-# Pass callbacks=[aegis_handler] to initialize_agent / AgentExecutor
-```
-
-### Go
-```go
-import "github.com/Aryanshanu/aegis/pkg/aegis"
-
-client := aegis.NewClient("http://aegis:8080", agentToken)
-resp, err := client.Execute(ctx, aegis.ToolCallRequest{Tool: "read_doc", Target: "hr/handbook"})
-if errors.Is(err, aegis.ErrBlocked) { /* denied, vetoed or isolated */ }
-```
-`aegis.NewAdminClient` covers minting tokens, the kill switch and audit verification.
-
-### Microsoft AutoGen & CrewAI
-See [integrations/README.md](integrations/README.md) for `AegisAutoGenGuard`, `AegisCrewGuard` and the `AegisAdmin` control-plane client.
-
-## 🔌 API Overview
+<details>
+<summary><b>API reference</b></summary>
 
 | Endpoint | Method | Auth | Description |
 | --- | --- | --- | --- |
-| `/v1/intercept` | `POST` | Agent JWT | Intercept, sanitize, evaluate, and forward/execute an agent tool call |
-| `/v1/tokens/mint` | `POST` | Admin | Mint a scoped JWT for an agent (max 24h lifetime) |
-| `/v1/killswitch/trigger` | `POST` | Admin | Manually isolate an agent and dump forensic state |
-| `/v1/killswitch/restore` | `POST` | Admin | Restore an isolated agent after incident review |
-| `/v1/agents` | `GET` | Admin | List tracked agents, velocity metrics, and isolation status |
-| `/v1/audit` | `GET` | Admin | Query the immutable decision & forensic audit trail |
-| `/v1/audit/verify` | `GET` | Admin | Recompute the SHA-256 hash chain; `409` if tampering is detected |
-| `/v1/stats` | `GET` | Admin | Aggregate gateway telemetry (latency, blocks, redactions, vetoes) |
+| `/v1/intercept` | `POST` | Agent JWT | Check, scrub and forward a tool call |
+| `/v1/tokens/mint` | `POST` | Admin | Mint a scoped agent JWT (24 h maximum) |
+| `/v1/killswitch/trigger` | `POST` | Admin | Isolate an agent and dump forensic state |
+| `/v1/killswitch/restore` | `POST` | Admin | Restore an agent after review; it needs a fresh token |
+| `/v1/agents` | `GET` | Admin | Tracked agents, behaviour metrics and isolation status |
+| `/v1/audit` | `GET` | Admin | Recent audit records |
+| `/v1/audit/verify` | `GET` | Admin | Recompute the hash chain; `409` if tampering is found |
+| `/v1/stats` | `GET` | Admin | Aggregate gateway telemetry |
 | `/v1/stream` | `GET` | Admin | Server-sent stream of audit events |
-| `/metrics` | `GET` | Admin | Prometheus counters (requests, blocks, vetoes, kill switches, latency) |
-| `/healthz` | `GET` | None | Liveness: the process is up |
-| `/readyz` | `GET` | None | Readiness: OPA, Redis and PostgreSQL (when configured) are reachable |
+| `/metrics` | `GET` | Admin | Prometheus metrics |
+| `/healthz` | `GET` | None | Liveness |
+| `/readyz` | `GET` | None | Readiness: OPA, Redis and PostgreSQL reachable |
 
-**Admin** routes need `Authorization: Bearer $AEGIS_ADMIN_TOKEN` (or `X-Aegis-Admin-Token`). Agent JWTs are never accepted there.
+Admin routes take `Authorization: Bearer $AEGIS_ADMIN_TOKEN` or `X-Aegis-Admin-Token`. Agent JWTs are never accepted there.
 
-### Production configuration
+</details>
 
-The gateway refuses to start unless `AEGIS_JWT_SECRET` and `AEGIS_ADMIN_TOKEN` are each at least 32 random characters (`openssl rand -hex 32`). `AEGIS_DEV_MODE=true` lifts that check, opens the control plane and allows any CORS origin. It is meant for local demos only, and `docker compose` turns it on by default.
+<details>
+<summary><b>Key configuration</b></summary>
 
-| Setting | Default | Effect |
+| Variable | Default | Effect |
 | --- | --- | --- |
-| `AEGIS_UPSTREAM_ALLOWLIST` | empty | URL prefixes an agent may name in `upstream_url`; anything else is refused (prevents SSRF) |
-| `AEGIS_CORS_ORIGINS` | empty | Browser origins allowed to call the API outside dev mode |
-| `AEGIS_MAX_DENIALS_PER_WINDOW` | `3` | Policy denials within the velocity window that fire the kill switch (`0` disables) |
-| `AEGIS_OPA_FALLBACK` | `false` | Use the embedded policy when the configured OPA is unreachable; by default such calls are denied |
-| `AEGIS_TOKEN_BUDGET_WINDOW_SEC` | `3600` | Window over which `AEGIS_MAX_TOKEN_BUDGET` applies |
+| `AEGIS_JWT_SECRET`, `AEGIS_ADMIN_TOKEN` | none | Required, 32 or more characters each, outside dev mode |
+| `AEGIS_DEV_MODE` | `false` | Opens the control plane and CORS for local demos |
+| `AEGIS_OPA_URL` / `AEGIS_OPA_FALLBACK` | empty / `false` | External OPA; when it fails, calls are denied unless fallback is on |
+| `AEGIS_REDIS_ADDR` | empty | Shares behaviour windows and revocations across replicas |
+| `AEGIS_POSTGRES_DSN` | empty | Durable audit ledger |
+| `AEGIS_UPSTREAM_ALLOWLIST` | empty | URL prefixes an agent may name in `upstream_url` |
+| `AEGIS_MAX_DENIALS_PER_WINDOW` | `3` | Policy denials in the window that isolate an agent |
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `MISTRAL_API_KEY`, `AEGIS_OLLAMA_URL` | empty | Council judges |
 
-The full configuration reference is in [docs/OPERATIONS.md](docs/OPERATIONS.md).
+Everything else is in the [operations guide](docs/OPERATIONS.md#configuration-reference).
 
-A request's `risk_hint` can only raise the risk Aegis derives itself, never lower it. When the kill switch fires, the token the agent was using stays revoked after the agent is restored, so the agent needs a freshly minted token.
+</details>
 
-## 🔒 Security & Threat Model
+## Project layout
 
-| Threat Vector | Aegis Mitigation | Implementation |
-| --- | --- | --- |
-| Indirect Prompt Injection | Tool Sanitizer + LLM Council | Strips zero-width/bidi chars, catches override phrases, council evaluates semantic intent |
-| Agent Scope Creep | Deterministic Policy Gate (OPA) | Rego policies map scoped JWT claims to allowed tools, targets, and max risk; path traversal (`..`, `%2e`) is denied, and repeated denials fire the kill switch |
-| Data Exfiltration | Pre-Context DLP Redaction | Masks AWS keys, OpenAI/Anthropic tokens, private keys, JWTs, SSNs, and emails |
-| Infinite Loops / DoS | Anomaly Engine + Kill Switch | Sliding-window velocity & payload/budget tracking triggers instant JWT revocation |
-| Cross-Agent Hijacking | Orchestrator Broker Pattern | All inter-agent and tool traffic routes through Aegis Gateway |
-
-## 📁 Repository Layout
-- `cmd/gateway` — Core Zero-Trust proxy & governance API server
-- `cmd/cli` — Interactive terminal UI (Bubble Tea) for live monitoring & kill-switch ops
-- `cmd/killswitch` — Standalone isolation & forensic dump daemon
-- `internal/` — Sanitizer, Auth/JWT, OPA Policy, Redis Anomaly Engine, LLM Council, Kill Switch, Postgres Audit
-- `pkg/aegis` — Public Go client SDK
-- `policies/` — OPA Rego Rules of Engagement & unit tests
-- `web/` — React + TypeScript + Tailwind CSS Governance Dashboard
-- `deploy/` — Postgres schema, Kubernetes manifests, and Helm chart
-- `docs/adr/` — Architecture Decision Records
-
-## 🧪 Running Tests
-```bash
-go test -race ./...
-go test ./internal/sanitizer -run '^$' -fuzz FuzzSanitizeNeverPanicsAndRedacts -fuzztime 30s
-go test ./internal/gateway -run '^$' -bench Intercept   # ~0.4 ms per full decision
-python -m unittest integrations/test_integrations.py -v
-docker run --rm -v ${PWD}/policies:/policies openpolicyagent/opa:0.68.0 test /policies -v
+```text
+cmd/            gateway, kill-switch daemon, terminal console
+internal/       sanitizer, auth, policy, anomaly, council, killswitch, audit, gateway
+pkg/aegis/      public Go SDK
+policies/       Rego policy, tests and the OPA/Go parity fixture
+integrations/   Python client and LangChain, AutoGen, CrewAI callbacks
+deploy/         Helm chart, Kubernetes manifests, Grafana, Prometheus, init.sql
+web/            React governance dashboard
+site/           the interactive project site and its in-browser engine
 ```
 
-`policies/testdata/parity/data.json` is a shared fixture: `opa test` runs it against the Rego policy and `go test ./internal/policy` runs it against the embedded Go fallback. Every policy change has to keep both engines returning the same decision.
+## Roadmap
 
-## 🤝 Community & Security
-- [Contributing Guide](CONTRIBUTING.md)
-- [Code of Conduct](CODE_OF_CONDUCT.md)
-- [Security Policy](SECURITY.md)
+- An optional classifier model for paraphrased injections that patterns can't catch
+- A Gemini judge for the council
+- An audit exporter for S3 and Splunk that keeps the hash chain verifiable downstream
 
-## 📄 License
-MIT — see [LICENSE](LICENSE).
+## Contributing
+
+Bug reports, new attack scenarios and pull requests are welcome. If you find a call that slips past Aegis, [open an issue](https://github.com/Aryanshanu/aegis/issues/new). It becomes a test case. See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup, and [SECURITY.md](SECURITY.md) for the security model and how to report a vulnerability privately.
+
+## License
+
+[MIT](LICENSE)
