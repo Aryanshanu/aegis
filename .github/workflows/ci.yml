@@ -103,7 +103,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@v5
       - name: Chart policy matches policies/aegis.rego
         run: diff -u policies/aegis.rego deploy/helm/aegis/files/aegis.rego
       - name: Lint and validate rendered manifests
