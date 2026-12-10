@@ -8,8 +8,9 @@ Usage:
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from functools import wraps
-from typing import Any, Callable, TypeVar
+from typing import Any, TypeVar
 
 from integrations.client import AegisClient
 

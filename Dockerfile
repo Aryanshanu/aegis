@@ -8,9 +8,9 @@ COPY go.mod go.sum* ./
 RUN go mod download
 
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /out/aegis-gateway ./cmd/gateway && \
-    CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /out/aegis-killswitch ./cmd/killswitch && \
-    CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /out/aegis-cli ./cmd/cli
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/aegis-gateway ./cmd/gateway && \
+    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/aegis-killswitch ./cmd/killswitch && \
+    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/aegis-cli ./cmd/cli
 
 FROM alpine:3.20
 RUN apk add --no-cache ca-certificates tzdata && \

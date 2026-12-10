@@ -13,6 +13,7 @@ import {
   Zap,
 } from 'lucide-react'
 import {
+  AdminTokenRequiredError,
   AgentStatus,
   AuditEvent,
   GatewayStats,
@@ -22,6 +23,8 @@ import {
   mintDemoToken,
   restoreAgent,
   sendIntercept,
+  setAdminToken,
+  streamAudit,
   triggerKillSwitch,
 } from './api'
 
@@ -36,6 +39,9 @@ const EMPTY_STATS: GatewayStats = {
   avg_latency_ms: 0,
   active_revoked_count: 0,
 }
+
+// Ask for the admin token at most once per page load if the operator cancels.
+let adminPromptShown = false
 
 export default function App() {
   const [stats, setStats] = useState<GatewayStats>(EMPTY_STATS)
@@ -53,8 +59,16 @@ export default function App() {
       setAgents(a)
       setEvents(e)
       setConnected(true)
-    } catch {
+    } catch (err) {
       setConnected(false)
+      if (err instanceof AdminTokenRequiredError && !adminPromptShown) {
+        adminPromptShown = true
+        const token = window.prompt('This gateway requires its AEGIS_ADMIN_TOKEN to use the dashboard:')
+        if (token) {
+          setAdminToken(token)
+          adminPromptShown = false
+        }
+      }
     }
   }
 
@@ -62,21 +76,17 @@ export default function App() {
     refreshAll()
     const timer = setInterval(refreshAll, 2500)
 
-    const apiBase = import.meta.env.VITE_AEGIS_API_URL || ''
-    const es = new EventSource(`${apiBase}/v1/stream`)
-    es.onmessage = (msg) => {
-      try {
-        const ev: AuditEvent = JSON.parse(msg.data)
-        setEvents((prev) => [ev, ...prev.slice(0, 99)])
-        refreshAll()
-      } catch {
-        // ignore malformed stream frame
-      }
-    }
+    const controller = new AbortController()
+    streamAudit((ev) => {
+      setEvents((prev) => [ev, ...prev.slice(0, 99)])
+      refreshAll()
+    }, controller.signal).catch(() => {
+      // the 2.5s polling above keeps the dashboard current if the stream is unavailable
+    })
 
     return () => {
       clearInterval(timer)
-      es.close()
+      controller.abort()
     }
   }, [])
 

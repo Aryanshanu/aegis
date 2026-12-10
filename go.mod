@@ -1,4 +1,4 @@
-module github.com/aegis-ai/aegis
+module github.com/Aryanshanu/aegis
 
 go 1.23
 

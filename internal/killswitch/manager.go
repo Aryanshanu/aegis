@@ -4,12 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sync"
 	"time"
 
-	"github.com/aegis-ai/aegis/internal/models"
+	"github.com/Aryanshanu/aegis/internal/models"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -27,6 +28,7 @@ type Manager struct {
 	rdb     *redis.Client
 	mu      sync.RWMutex
 	revoked map[string]revocationRecord
+	jtis    map[string]revocationRecord
 }
 
 // NewManager creates a KillSwitch Manager.
@@ -38,21 +40,43 @@ func NewManager(dumpDir string, rdb *redis.Client) *Manager {
 		dumpDir: dumpDir,
 		rdb:     rdb,
 		revoked: make(map[string]revocationRecord),
+		jtis:    make(map[string]revocationRecord),
 	}
 }
 
-// IsRevoked reports whether an agent (or its specific JWT ID) has been isolated.
-func (m *Manager) IsRevoked(ctx context.Context, agentID string) (bool, string) {
+// IsRevoked reports whether an agent, or the specific JWT (by jti) it presented, has been isolated.
+// A revoked jti stays revoked after the agent is restored, so a token that was
+// in use when the kill switch fired can never be replayed; restored agents need a fresh token.
+func (m *Manager) IsRevoked(ctx context.Context, agentID, tokenID string) (bool, string) {
 	m.mu.RLock()
 	rec, ok := m.revoked[agentID]
+	jrec, jok := m.jtis[tokenID]
 	m.mu.RUnlock()
 	if ok {
 		return true, rec.Reason
 	}
+	if tokenID != "" && jok {
+		return true, "token_revoked: " + jrec.Reason
+	}
 
 	if m.rdb != nil {
-		if val, err := m.rdb.Get(ctx, fmt.Sprintf("aegis:revoked:%s", agentID)).Result(); err == nil && val != "" {
-			return true, val
+		keys := []string{fmt.Sprintf("aegis:revoked:%s", agentID)}
+		if tokenID != "" {
+			keys = append(keys, fmt.Sprintf("aegis:revoked_jti:%s", tokenID))
+		}
+		vals, err := m.rdb.MGet(ctx, keys...).Result()
+		if err != nil {
+			// Another replica may have isolated this agent and we cannot tell: fail closed.
+			slog.Error("killswitch: revocation state unavailable, denying", "agent_id", agentID, "err", err)
+			return true, "revocation_state_unavailable"
+		}
+		if v, ok := vals[0].(string); ok && v != "" {
+			return true, v
+		}
+		if len(vals) > 1 {
+			if v, ok := vals[1].(string); ok && v != "" {
+				return true, "token_revoked: " + v
+			}
 		}
 	}
 	return false, ""
@@ -61,20 +85,26 @@ func (m *Manager) IsRevoked(ctx context.Context, agentID string) (bool, string) 
 // Trigger instantly revokes an agent's credentials, broadcasts isolation, and dumps forensic state.
 func (m *Manager) Trigger(ctx context.Context, agentID, tokenID, reason string, snapshot map[string]any) models.KillSwitchEvent {
 	start := time.Now()
-	dumpID := fmt.Sprintf("ks-%s-%d", agentID, start.UnixNano())
+	dumpID := fmt.Sprintf("ks-%s-%d", SafeFileName(agentID), start.UnixNano())
 
 	// 1. Immediate in-memory revocation (<1ms)
 	m.mu.Lock()
-	m.revoked[agentID] = revocationRecord{
+	rec := revocationRecord{
 		Reason:    reason,
 		RevokedAt: start,
 		DumpID:    dumpID,
+	}
+	m.revoked[agentID] = rec
+	if tokenID != "" {
+		m.jtis[tokenID] = rec
 	}
 	m.mu.Unlock()
 
 	// 2. Persist revocation & broadcast isolation signal to standalone killswitch daemons via Redis
 	if m.rdb != nil {
-		_ = m.rdb.Set(ctx, fmt.Sprintf("aegis:revoked:%s", agentID), reason, 24*time.Hour).Err()
+		if err := m.rdb.Set(ctx, fmt.Sprintf("aegis:revoked:%s", agentID), reason, 24*time.Hour).Err(); err != nil {
+			slog.Error("killswitch: could not share revocation with other replicas", "agent_id", agentID, "err", err)
+		}
 		if tokenID != "" {
 			_ = m.rdb.Set(ctx, fmt.Sprintf("aegis:revoked_jti:%s", tokenID), reason, 24*time.Hour).Err()
 		}
@@ -92,7 +122,7 @@ func (m *Manager) Trigger(ctx context.Context, agentID, tokenID, reason string, 
 		Snapshot:     snapshot,
 	}
 
-	_ = os.MkdirAll(m.dumpDir, 0o755)
+	_ = os.MkdirAll(m.dumpDir, 0o700)
 	if payload, err := json.MarshalIndent(event, "", "  "); err == nil {
 		_ = os.WriteFile(dumpPath, payload, 0o600)
 	}
@@ -105,6 +135,24 @@ func (m *Manager) Trigger(ctx context.Context, agentID, tokenID, reason string, 
 
 	event.LatencyMs = float64(time.Since(start).Microseconds()) / 1000.0
 	return event
+}
+
+// SafeFileName reduces an agent ID to characters that are safe in a file name, so an
+// ID such as "../../etc/x" can never place a forensic file outside the dump directory.
+func SafeFileName(id string) string {
+	b := []byte(id)
+	for i, c := range b {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+			b[i] = '_'
+		}
+	}
+	if len(b) == 0 {
+		return "unknown"
+	}
+	if len(b) > 64 {
+		b = b[:64]
+	}
+	return string(b)
 }
 
 // Restore lifts isolation on an agent after manual security review.

@@ -90,12 +90,12 @@ type AnomalyReport struct {
 
 // CouncilVote records the verdict of a single LLM council member.
 type CouncilVote struct {
-	Member    string  `json:"member"`
-	Provider  string  `json:"provider"`
-	Approve   bool    `json:"approve"`
+	Member     string  `json:"member"`
+	Provider   string  `json:"provider"`
+	Approve    bool    `json:"approve"`
 	Confidence float64 `json:"confidence"`
-	Rationale string  `json:"rationale"`
-	LatencyMs float64 `json:"latency_ms"`
+	Rationale  string  `json:"rationale"`
+	LatencyMs  float64 `json:"latency_ms"`
 }
 
 // CouncilDecision aggregates votes across the Asymmetric LLM Council.
@@ -121,23 +121,25 @@ type KillSwitchEvent struct {
 
 // InterceptResponse is returned by the Aegis Gateway for every intercepted call.
 type InterceptResponse struct {
-	EventID         string           `json:"event_id"`
-	Timestamp       time.Time        `json:"timestamp"`
-	AgentID         string           `json:"agent_id"`
-	Tool            string           `json:"tool"`
-	Target          string           `json:"target,omitempty"`
-	RiskLevel       RiskLevel        `json:"risk_level"`
-	Verdict         Verdict          `json:"verdict"`
-	Allowed         bool             `json:"allowed"`
-	StatusCode      int              `json:"status_code"`
-	LatencyMs       float64          `json:"latency_ms"`
-	Reasons         []string         `json:"reasons,omitempty"`
-	Sanitization    *SanitizeResult  `json:"sanitization,omitempty"`
-	Policy          *PolicyDecision  `json:"policy,omitempty"`
-	Anomaly         *AnomalyReport   `json:"anomaly,omitempty"`
-	Council         *CouncilDecision `json:"council,omitempty"`
-	KillSwitch      *KillSwitchEvent `json:"kill_switch,omitempty"`
-	UpstreamResult  any              `json:"upstream_result,omitempty"`
+	EventID        string           `json:"event_id"`
+	Timestamp      time.Time        `json:"timestamp"`
+	AgentID        string           `json:"agent_id"`
+	Tool           string           `json:"tool"`
+	Target         string           `json:"target,omitempty"`
+	RiskLevel      RiskLevel        `json:"risk_level"`
+	Verdict        Verdict          `json:"verdict"`
+	Allowed        bool             `json:"allowed"`
+	StatusCode     int              `json:"status_code"`
+	LatencyMs      float64          `json:"latency_ms"`
+	Reasons        []string         `json:"reasons,omitempty"`
+	Sanitization   *SanitizeResult  `json:"sanitization,omitempty"`
+	Policy         *PolicyDecision  `json:"policy,omitempty"`
+	Anomaly        *AnomalyReport   `json:"anomaly,omitempty"`
+	Council        *CouncilDecision `json:"council,omitempty"`
+	KillSwitch     *KillSwitchEvent `json:"kill_switch,omitempty"`
+	Output         *SanitizeResult  `json:"output_sanitization,omitempty"`
+	Quarantined    bool             `json:"output_quarantined,omitempty"`
+	UpstreamResult any              `json:"upstream_result,omitempty"`
 }
 
 // AuditEvent is stored in the append-only PostgreSQL ledger with hash chaining.
@@ -160,6 +162,7 @@ type AuditEvent struct {
 	CouncilInvoked      bool          `json:"council_invoked"`
 	CouncilVetoed       bool          `json:"council_vetoed"`
 	KillSwitchTriggered bool          `json:"kill_switch_triggered"`
+	OutputQuarantined   bool          `json:"output_quarantined,omitempty"`
 	Reasons             []string      `json:"reasons,omitempty"`
 	CouncilVotes        []CouncilVote `json:"council_votes,omitempty"`
 	PayloadHash         string        `json:"payload_hash"`

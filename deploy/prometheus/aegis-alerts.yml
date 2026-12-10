@@ -1,0 +1,40 @@
+# Prometheus alerting rules for the Aegis gateway. Load with `rule_files:` or a PrometheusRule.
+groups:
+  - name: aegis
+    rules:
+      - alert: AegisKillSwitchFired
+        expr: increase(aegis_killswitch_fired_total[5m]) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: "Aegis isolated an agent"
+          description: "The kill switch fired {{ $value }} time(s) in 5 minutes. Check /v1/agents and the forensic dump."
+      - alert: AegisToolOutputInjection
+        expr: increase(aegis_output_quarantines_total[10m]) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "Prompt injection found in tool output"
+          description: "A tool returned content containing injected instructions; it was withheld from the agent."
+      - alert: AegisDecisionLatencyHigh
+        expr: histogram_quantile(0.99, sum(rate(aegis_decision_latency_seconds_bucket[5m])) by (le)) > 0.05
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Aegis p99 decision latency above 50ms"
+      - alert: AegisAuditPersistFailing
+        expr: increase(aegis_audit_persist_failures_total[5m]) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: "Audit records are not reaching PostgreSQL"
+          description: "The in-memory chain still holds them, but the durable ledger has gaps."
+      - alert: AegisPolicyEngineUnavailable
+        expr: increase(aegis_policy_engine_errors_total[5m]) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: "OPA queries are failing"
+          description: "With AEGIS_OPA_FALLBACK=false every affected call is denied (fail closed)."
+      - alert: AegisHighBlockRate
+        expr: sum(rate(aegis_requests_blocked_total[10m])) / clamp_min(sum(rate(aegis_requests_total[10m])), 1e-9) > 0.5
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "More than half of agent tool calls are being blocked"

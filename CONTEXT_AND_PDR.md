@@ -1,7 +1,7 @@
 # 🏛️ PROJECT AEGIS: MASTER CONTEXT & PDR
 
-- **Document Version:** 1.0.0
-- **Project Status:** v1.0 MVP Complete & Verified
+- **Document Version:** 1.1.0
+- **Project Status:** v1.1 hardened (see CHANGELOG.md and docs/adr/003)
 - **Core Philosophy:** *"We do not build agents. We build the immune system that keeps them from destroying your infrastructure."*
 
 ---
@@ -111,6 +111,10 @@ aegis/
 - **Frontend & Assets:** React/TS dashboard builds cleanly via Vite (`web/`), and `docs/assets/demo-killswitch.gif` is present for README documentation.
 - **CI/CD:** GitHub Actions runs Go tests, Python integrations, OPA tests, Web build, Trivy scans, Docker Compose E2E, and GoReleaser on `v*` tags.
 
+### ✅ v1.1 (hardening release)
+
+- Authenticated control plane, fail-closed defaults, tool-output scanning, evasion-resistant IPI detection, Mistral judge, Kubernetes pod quarantine, Helm chart, Prometheus metrics, Grafana dashboard, alert rules. Details in `CHANGELOG.md`.
+
 ### ⏳ Pending / Next Steps
 
 - **Local Docker E2E:** `docker compose up --build` has been blocked locally by Windows Docker service privileges; CI (`e2e-docker` job in `.github/workflows/ci.yml`) runs full Docker Compose verification in GitHub Actions.
@@ -133,8 +137,8 @@ Developers integrate Aegis in a few lines of code:
 
 ### v1.1: Kernel-Level Isolation & Advanced Telemetry
 - Integrate Cilium/eBPF to physically drop network packets at the kernel level if an agent attempts unauthorized egress.
-- Add Prometheus `/metrics` endpoint and Grafana dashboard templates (`deploy/grafana/`) for visualizing audit logs and anomaly metrics.
-- Expand Asymmetric LLM Council providers (e.g., Mistral AI) and AWS EKS production Helm templates (tracked in `docs/LAUNCH_CHECKLIST.md`).
+- ~~Prometheus `/metrics`, Grafana dashboard, Mistral judge, Helm templates~~ (done in v1.1).
+- Replace pattern-based IPI detection with an optional classifier model for paraphrased attacks.
 
 ### v1.2: MicroVM Execution Sandbox
 - Integrate Firecracker MicroVMs to replace standard Docker containers for the agent execution environment, providing hardware-level isolation against container escapes.

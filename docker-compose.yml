@@ -48,7 +48,11 @@ services:
     container_name: aegis-gateway
     environment:
       AEGIS_LISTEN_ADDR: ":8080"
+      # Local stack defaults to dev mode (open control plane, dev JWT secret).
+      # For anything shared, set AEGIS_DEV_MODE=false plus strong AEGIS_JWT_SECRET and AEGIS_ADMIN_TOKEN in .env.
+      AEGIS_DEV_MODE: "${AEGIS_DEV_MODE:-true}"
       AEGIS_JWT_SECRET: "${AEGIS_JWT_SECRET:-aegis-dev-zero-trust-secret-change-in-prod}"
+      AEGIS_ADMIN_TOKEN: "${AEGIS_ADMIN_TOKEN:-}"
       AEGIS_OPA_URL: "http://opa:8181"
       AEGIS_REDIS_ADDR: "redis:6379"
       AEGIS_POSTGRES_DSN: "postgres://aegis:aegis_dev_password@postgres:5432/aegis_audit?sslmode=disable"

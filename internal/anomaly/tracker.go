@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/aegis-ai/aegis/internal/config"
-	"github.com/aegis-ai/aegis/internal/models"
+	"github.com/Aryanshanu/aegis/internal/config"
+	"github.com/Aryanshanu/aegis/internal/models"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -24,15 +24,22 @@ type agentWindowState struct {
 	lastSeen      time.Time
 	readOps       int
 	writeOps      int
+	denials       []time.Time
+	budgetStart   time.Time
 }
 
 // Tracker detects velocity spikes, payload bloat, token budget exhaustion, and semantic drift.
 type Tracker struct {
-	cfg   config.Config
-	rdb   *redis.Client
-	mu    sync.Mutex
-	state map[string]*agentWindowState
+	cfg       config.Config
+	rdb       *redis.Client
+	mu        sync.Mutex
+	state     map[string]*agentWindowState
+	lastSweep time.Time
+	now       func() time.Time // injectable clock for tests
 }
+
+// sweepInterval is how often idle agents are evicted from in-memory state.
+const sweepInterval = time.Minute
 
 // NewTracker initializes a Redis-backed anomaly tracker with an in-memory fallback.
 func NewTracker(cfg config.Config) *Tracker {
@@ -65,6 +72,9 @@ func (t *Tracker) RedisClient() *redis.Client {
 // Evaluate records the request telemetry and checks anomaly thresholds.
 func (t *Tracker) Evaluate(ctx context.Context, agentID, tool, payloadText string, payloadBytes, estimatedTokens int) models.AnomalyReport {
 	now := time.Now()
+	if t.now != nil {
+		now = t.now()
+	}
 	if estimatedTokens <= 0 {
 		estimatedTokens = max(1, payloadBytes/4)
 	}
@@ -141,6 +151,10 @@ func (t *Tracker) recordAndMeasure(
 		if _, err := pipe.Exec(ctx); err == nil {
 			reqInWindow = int(zcardCmd.Val())
 			tokensUsed = int(tokCmd.Val())
+			if tokensUsed == tokens {
+				// First spend in this budget window: start the window's clock.
+				_ = t.rdb.Expire(ctx, tokKey, t.budgetWindow()).Err()
+			}
 		}
 	}
 
@@ -149,11 +163,16 @@ func (t *Tracker) recordAndMeasure(
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.sweepLocked(now)
 
 	st, ok := t.state[agentID]
 	if !ok {
 		st = &agentWindowState{}
 		t.state[agentID] = st
+	}
+	if st.budgetStart.IsZero() || now.Sub(st.budgetStart) >= t.budgetWindow() {
+		st.budgetStart = now
+		st.tokensUsed = 0
 	}
 
 	cutoffTime := now.Add(-t.cfg.VelocityWindow)
@@ -203,6 +222,74 @@ func (t *Tracker) recordAndMeasure(
 	return reqInWindow, st.totalRequests, tokensUsed, st.repeatCount, driftScore
 }
 
+// budgetWindow is the period over which MaxTokenBudget applies. Without a window the
+// budget would never reset, and every long-lived agent would eventually be killed.
+func (t *Tracker) budgetWindow() time.Duration {
+	if t.cfg.TokenBudgetWindow > 0 {
+		return t.cfg.TokenBudgetWindow
+	}
+	return time.Hour
+}
+
+// sweepLocked evicts agents idle for longer than every tracking window, so state
+// for short-lived agents does not grow without bound. Caller holds t.mu.
+func (t *Tracker) sweepLocked(now time.Time) {
+	if now.Sub(t.lastSweep) < sweepInterval {
+		return
+	}
+	t.lastSweep = now
+	idle := max(t.budgetWindow(), t.cfg.VelocityWindow)
+	for id, st := range t.state {
+		if now.Sub(st.lastSeen) > idle {
+			delete(t.state, id)
+		}
+	}
+}
+
+// RecordDenial counts a policy denial for the agent and reports whether repeated
+// out-of-scope attempts inside the velocity window should fire the kill switch.
+// Probing for access (an HR agent repeatedly reaching into finance/) is itself a
+// compromise signal, so denials are tracked even though they never execute.
+func (t *Tracker) RecordDenial(ctx context.Context, agentID string, now time.Time) (denialsInWindow int, triggerKill bool, reason string) {
+	if t.rdb != nil {
+		key := fmt.Sprintf("aegis:deny:%s", agentID)
+		cutoff := float64(now.Add(-t.cfg.VelocityWindow).UnixNano())
+		pipe := t.rdb.Pipeline()
+		pipe.ZRemRangeByScore(ctx, key, "-inf", fmt.Sprintf("%f", cutoff))
+		pipe.ZAdd(ctx, key, redis.Z{Score: float64(now.UnixNano()), Member: fmt.Sprintf("%d", now.UnixNano())})
+		pipe.Expire(ctx, key, t.cfg.VelocityWindow*2)
+		card := pipe.ZCard(ctx, key)
+		if _, err := pipe.Exec(ctx); err == nil {
+			denialsInWindow = int(card.Val())
+		}
+	}
+
+	t.mu.Lock()
+	st, ok := t.state[agentID]
+	if !ok {
+		st = &agentWindowState{}
+		t.state[agentID] = st
+	}
+	cutoffTime := now.Add(-t.cfg.VelocityWindow)
+	kept := st.denials[:0]
+	for _, ts := range st.denials {
+		if ts.After(cutoffTime) {
+			kept = append(kept, ts)
+		}
+	}
+	st.denials = append(kept, now)
+	st.lastSeen = now
+	if denialsInWindow == 0 {
+		denialsInWindow = len(st.denials)
+	}
+	t.mu.Unlock()
+
+	if t.cfg.MaxDenialsPerWindow > 0 && denialsInWindow >= t.cfg.MaxDenialsPerWindow {
+		return denialsInWindow, true, fmt.Sprintf("repeated_policy_denials (%d in %s)", denialsInWindow, t.cfg.VelocityWindow)
+	}
+	return denialsInWindow, false, ""
+}
+
 // SnapshotAgents returns live metrics for all tracked agents.
 func (t *Tracker) SnapshotAgents() map[string]models.AgentStatus {
 	t.mu.Lock()
@@ -238,7 +325,7 @@ func (t *Tracker) ResetAgent(ctx context.Context, agentID string) {
 	t.mu.Unlock()
 
 	if t.rdb != nil {
-		_ = t.rdb.Del(ctx, fmt.Sprintf("aegis:vel:%s", agentID), fmt.Sprintf("aegis:tok:%s", agentID)).Err()
+		_ = t.rdb.Del(ctx, fmt.Sprintf("aegis:vel:%s", agentID), fmt.Sprintf("aegis:tok:%s", agentID), fmt.Sprintf("aegis:deny:%s", agentID)).Err()
 	}
 }
 

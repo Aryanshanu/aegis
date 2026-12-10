@@ -15,18 +15,27 @@ Aegis is an out-of-band Zero-Trust governance gateway (`cmd/gateway`), CLI conso
    - Asymmetric LLM Council voters (`internal/council/council.go`) apply a **single-veto, fail-closed** rule: unreachable, timed-out, or unparseable external responses must return `Approve: false` via `failOpenOrClosedVote` / `parseVoteJSON`.
 3. **OPA & Embedded Fallback Parity**:
    - Whenever modifying `policies/aegis.rego`, keep `evaluateEmbedded` in `internal/policy/opa.go` in exact behavioral parity and update `policies/aegis_test.rego` (per `CONTRIBUTING.md`).
-4. **Gateway Interception Order**:
+   - Add a case to `policies/testdata/parity/data.json` for every rule change; both `opa test ./policies` and `go test ./internal/policy` run it.
+   - Unknown agent `max_risk` ceilings permit nothing; targets containing `..` or `%2e` are always denied.
+4. **Control-Plane & Trust Boundaries**:
+   - Every route except `/healthz` and `/v1/intercept` must stay behind `requireAdmin` (`AEGIS_ADMIN_TOKEN`); `AEGIS_DEV_MODE` is the only way to open it.
+   - Never trust agent-supplied fields to lower protection: `risk_hint` may only escalate, and `upstream_url` must match `AEGIS_UPSTREAM_ALLOWLIST`.
+   - The Council fails closed when it has no members; OPA errors deny unless `AEGIS_OPA_FALLBACK=true`.
+   - Add every new council judge through `postJSON` (status check, size limit) and test it with an `httptest` fake provider.
+   - Keep `deploy/helm/aegis/files/aegis.rego` identical to `policies/aegis.rego` (CI diffs them).
+5. **Gateway Interception Order**:
    - Preserve the pipeline order in `internal/gateway/server.go` (`handleIntercept`):
      1. Parse & validate `ToolCallRequest` (`tool` required)
      2. Sanitize & DLP/IPI scan (`internal/sanitizer`) + risk classification
      3. Verify scoped JWT (`internal/auth`) + check Kill Switch revocation (`internal/killswitch`)
      4. Block immediately on `IPIDetected` (`VerdictDenyIPI`)
-     5. Evaluate deterministic OPA policy (`internal/policy`)
+     5. Evaluate deterministic OPA policy (`internal/policy`); on deny, record it with `anomaly.RecordDenial` and fire the Kill Switch when the denial threshold is reached
      6. Check velocity/payload/budget/drift anomalies (`internal/anomaly`; trigger Kill Switch on `TriggerKill`)
      7. Convene Asymmetric LLM Council (`internal/council`) when `ShouldConvene` is true (veto triggers Kill Switch)
      8. Forward sanitized payload (`X-Aegis-Verified: true`) or simulate sandbox ack
-5. **Immutable Audit Trail & Secret Hygiene**:
-   - `aegis_audit_log` (`deploy/init.sql`) enforces append-only immutability via database trigger (`prevent_audit_mutation`), and `internal/audit/logger.go` maintains a SHA-256 `PrevHash` -> `RecordHash` chain. Never bypass `finalize` / `audit.Record` or log unredacted secrets in `RedactionRecord` or `AuditEvent`.
+     9. Scan the tool output (`sanitizer.SanitizeOutput`); withhold it and set `output_quarantined` if it contains prompt injection
+6. **Immutable Audit Trail & Secret Hygiene**:
+   - `aegis_audit_log` (`deploy/init.sql`) enforces append-only immutability via database trigger (`prevent_audit_mutation`), and `internal/audit/chain` maintains a SHA-256 `PrevHash` -> `RecordHash` chain over every field of the event (verify with `GET /v1/audit/verify`). Never bypass `finalize` / `audit.Record` or log unredacted secrets in `RedactionRecord` or `AuditEvent`.
    - Never commit real API keys, tokens, or real PII in code or test fixtures (`CONTRIBUTING.md`).
 
 ## Language Boundaries & Stack Conventions

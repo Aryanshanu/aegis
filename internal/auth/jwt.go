@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aegis-ai/aegis/internal/models"
+	"github.com/Aryanshanu/aegis/internal/models"
 	"github.com/golang-jwt/jwt/v5"
 )
 
@@ -21,14 +21,30 @@ type AgentClaims struct {
 	jwt.RegisteredClaims
 }
 
+// MaxTokenTTL caps agent token lifetime. It matches the 24h retention of
+// jti revocations in Redis, so a revoked token can never outlive its revocation record.
+const MaxTokenTTL = 24 * time.Hour
+
+// Issuer is the iss claim on every agent token; tokens with another issuer are rejected.
+const Issuer = "aegis-control-plane"
+
 // TokenManager mints and verifies scoped agent JWTs.
 type TokenManager struct {
-	secret []byte
+	secret   []byte
+	previous [][]byte
 }
 
-// NewTokenManager creates a TokenManager using the configured HMAC secret.
-func NewTokenManager(secret string) *TokenManager {
-	return &TokenManager{secret: []byte(secret)}
+// NewTokenManager creates a TokenManager that signs with secret. Tokens signed with any
+// of the previous secrets still verify, so the signing key can be rotated without
+// cutting off agents mid-run; drop a previous secret once its tokens have expired (24h).
+func NewTokenManager(secret string, previous ...string) *TokenManager {
+	tm := &TokenManager{secret: []byte(secret)}
+	for _, p := range previous {
+		if p != "" {
+			tm.previous = append(tm.previous, []byte(p))
+		}
+	}
+	return tm
 }
 
 // MintToken issues a signed JWT for an agent identity.
@@ -36,8 +52,8 @@ func (tm *TokenManager) MintToken(id models.AgentIdentity, ttl time.Duration) (s
 	if id.AgentID == "" {
 		return "", errors.New("agent_id is required")
 	}
-	if ttl <= 0 {
-		ttl = 24 * time.Hour
+	if ttl <= 0 || ttl > MaxTokenTTL {
+		ttl = MaxTokenTTL
 	}
 	maxRisk := id.MaxRisk
 	if maxRisk == "" {
@@ -59,7 +75,7 @@ func (tm *TokenManager) MintToken(id models.AgentIdentity, ttl time.Duration) (s
 		RegisteredClaims: jwt.RegisteredClaims{
 			ID:        jti,
 			Subject:   id.AgentID,
-			Issuer:    "aegis-control-plane",
+			Issuer:    Issuer,
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(now.Add(ttl)),
 		},
@@ -79,12 +95,19 @@ func (tm *TokenManager) VerifyBearer(header string) (models.AgentIdentity, error
 		return models.AgentIdentity{}, errors.New("missing agent bearer token")
 	}
 
+	keys := jwt.VerificationKeySet{Keys: []jwt.VerificationKey{tm.secret}}
+	for _, p := range tm.previous {
+		keys.Keys = append(keys.Keys, p)
+	}
 	parsed, err := jwt.ParseWithClaims(raw, &AgentClaims{}, func(t *jwt.Token) (any, error) {
 		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, fmt.Errorf("unexpected signing method: %v", t.Header["alg"])
 		}
-		return tm.secret, nil
-	})
+		if len(keys.Keys) == 1 {
+			return tm.secret, nil
+		}
+		return keys, nil
+	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithIssuer(Issuer), jwt.WithExpirationRequired())
 	if err != nil {
 		return models.AgentIdentity{}, fmt.Errorf("invalid agent jwt: %w", err)
 	}

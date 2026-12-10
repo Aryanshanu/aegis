@@ -1,0 +1,36 @@
+# Changelog
+
+## 1.1.0
+
+### Security
+- Control-plane routes now require `AEGIS_ADMIN_TOKEN`; the gateway refuses to start with default or short secrets outside `AEGIS_DEV_MODE`.
+- Policy: path traversal (`..`, `%2e`, NUL bytes) can no longer escape `allowed_targets`; an unknown `max_risk` ceiling permits nothing.
+- `risk_hint` can only raise risk; `upstream_url` must match `AEGIS_UPSTREAM_ALLOWLIST`; upstream redirects are not followed.
+- OPA errors deny by default (`AEGIS_OPA_FALLBACK=false`); undefined OPA results are treated as errors.
+- The council fails closed when it has no members, checks HTTP status, and fences the agent payload in its prompt.
+- Agent JWTs: algorithm pinned to HS256, issuer and expiry required, lifetime capped at 24h. Tokens in use when the kill switch fires stay revoked after restore.
+- CORS is restricted to `AEGIS_CORS_ORIGINS` outside dev mode.
+- Zero-downtime secret rotation: `AEGIS_JWT_PREVIOUS_SECRETS` and `AEGIS_ADMIN_TOKEN_PREVIOUS`.
+- When Redis is configured but unreachable, revocation checks fail closed (`revocation_state_unavailable`).
+- Forensic file names are sanitised; dump directories are 0700.
+
+### Detection
+- Tool outputs are scanned for secrets and prompt injection; injected output is withheld (`output_quarantined`).
+- Prompt-injection detection now normalises fullwidth, Cyrillic/Greek look-alikes, leetspeak, zero-width and whitespace tricks, decodes base64 blobs and Unicode-tag smuggling, and covers markdown-image exfiltration, tool-call injection and bypass directives.
+- New secret types: Stripe, Slack, Google API keys, AWS secret keys, bearer tokens, connection-string and `password=` style credentials, IBAN. Cards are Luhn-checked and SSNs validated to cut false positives.
+- Repeated policy denials fire the kill switch (`AEGIS_MAX_DENIALS_PER_WINDOW`).
+- Token budgets reset per window (`AEGIS_TOKEN_BUDGET_WINDOW_SEC`); idle agents are evicted from memory.
+
+### Features
+- Mistral council member; configurable base URLs for OpenAI-compatible and Anthropic endpoints.
+- Kill-switch daemon `kubernetes` mode labels agent pods `aegis.dev/quarantined=true`; the Helm chart ships the NetworkPolicy that cuts them off.
+- Full Helm chart: OPA sidecar, HPA, PDB, NetworkPolicies, kill-switch RBAC, ServiceMonitor.
+- `/readyz`, `/v1/audit/verify`, `/metrics` (latency histogram, per-verdict counts), structured decision logs.
+- Grafana SOC dashboard and Prometheus alert rules.
+- Go SDK: public type aliases (usable from other modules), `Execute` with `ErrBlocked`, `AdminClient`. Python: `AegisAdmin`, `raise_on_quarantine`.
+- Audit hash chain covers every field, resumes after restart, and persist failures are counted.
+
+### Breaking changes
+- Module path is now `github.com/Aryanshanu/aegis`.
+- Control-plane clients must send the admin token (`X-Aegis-Admin-Token` or `Authorization: Bearer`), unless dev mode is on.
+- `policy.NewEvaluator` takes a third `allowFallback` argument.

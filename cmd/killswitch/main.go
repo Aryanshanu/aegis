@@ -9,9 +9,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/aegis-ai/aegis/internal/config"
-	"github.com/aegis-ai/aegis/internal/killswitch"
-	"github.com/aegis-ai/aegis/internal/models"
+	"github.com/Aryanshanu/aegis/internal/config"
+	"github.com/Aryanshanu/aegis/internal/killswitch"
+	"github.com/Aryanshanu/aegis/internal/models"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -29,6 +29,7 @@ func main() {
 		DumpDir:    cfg.ForensicDumpDir,
 		DockerHost: os.Getenv("DOCKER_HOST"),
 		WebhookURL: os.Getenv("AEGIS_ISOLATION_WEBHOOK_URL"),
+		Kube:       &killswitch.KubeConfig{Namespace: os.Getenv("AEGIS_AGENT_NAMESPACE")},
 	}
 	if isolator.Mode == "" {
 		isolator.Mode = "lockfile"

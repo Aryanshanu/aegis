@@ -4,9 +4,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/aegis-ai/aegis/internal/config"
-	"github.com/aegis-ai/aegis/internal/gateway"
-	"github.com/aegis-ai/aegis/internal/models"
+	"github.com/Aryanshanu/aegis/internal/config"
+	"github.com/Aryanshanu/aegis/internal/gateway"
+	"github.com/Aryanshanu/aegis/internal/models"
 )
 
 func TestMintDemoTokenAndExternalScenario(t *testing.T) {
@@ -15,6 +15,8 @@ func TestMintDemoTokenAndExternalScenario(t *testing.T) {
 	cfg.OPAURL = ""
 	cfg.RedisAddr = ""
 	cfg.PostgresDSN = ""
+	cfg.AdminToken = randomToken()
+	useAdminToken(cfg.AdminToken) // mintDemoToken goes through the admin-only control plane
 
 	srv := gateway.NewServer(cfg)
 	defer srv.Close()
