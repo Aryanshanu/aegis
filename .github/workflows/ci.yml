@@ -32,7 +32,7 @@ jobs:
           go tool cover -func=coverage.out | tail -1
       - name: Staticcheck
         if: matrix.go == 'stable'
-        run: go run honnef.co/go/tools/cmd/staticcheck@2025.1.1 ./...
+        run: go run honnef.co/go/tools/cmd/staticcheck@latest ./...
       - name: Fuzz smoke (sanitizer evasions, policy prefix escapes)
         if: matrix.go == 'stable'
         run: |
