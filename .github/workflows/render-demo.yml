@@ -24,7 +24,7 @@ jobs:
         with:
           path: "docs/assets/demo.tape"
       - name: Commit updated GIF
-        uses: stefanzweifel/git-auto-commit-action@v5
+        uses: stefanzweifel/git-auto-commit-action@v6
         with:
           commit_message: "docs: update Aegis CLI demo GIF via VHS"
           file_pattern: "docs/assets/demo-killswitch.gif"
