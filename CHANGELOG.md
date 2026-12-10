@@ -31,6 +31,7 @@
 - Audit hash chain covers every field, resumes after restart, and persist failures are counted.
 
 ### Breaking changes
+- Go 1.26 or newer is required (go-redis v9.24 and pgx v5.13 need it). Dependencies upgraded to clear govulncheck/Trivy findings: pgx v5.13.0, golang-jwt v5.4.0 (CVE-2025-30204), go-redis v9.24.1, golang.org/x/text v0.41.0.
 - Module path is now `github.com/Aryanshanu/aegis`.
 - Control-plane clients must send the admin token (`X-Aegis-Admin-Token` or `Authorization: Bearer`), unless dev mode is on.
 - `policy.NewEvaluator` takes a third `allowFallback` argument.
