@@ -127,10 +127,10 @@ export default function App() {
             </div>
             <div>
               <h1 className="text-lg font-bold tracking-tight text-white">
-                AEGIS <span className="text-sky-400">Zero-Trust Governance</span>
+                Aegis governance
               </h1>
               <p className="text-xs text-slate-400">
-                Out-of-Band Immune System for Autonomous Multi-Agent Systems
+                Every tool call your agents make, and what Aegis decided
               </p>
             </div>
           </div>

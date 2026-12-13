@@ -77,7 +77,9 @@ curl -s localhost:8080/v1/intercept -H "Authorization: Bearer $TOKEN" \
 { "verdict": "DENY_POLICY", "reasons": ["target_not_allowed"] }
 ```
 
-Open [localhost:3000](http://localhost:3000) for the live governance dashboard.
+Open [localhost:3000](http://localhost:3000) for the live governance dashboard: every decision as it happens, each agent's state with a one-click restore, and the hash-chained audit trail.
+
+<img src="docs/assets/dashboard.png" alt="The Aegis governance dashboard showing intercepted calls, an isolated agent and the audit ledger" width="100%">
 
 ## Plug it into your agent
 
