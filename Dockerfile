@@ -8,11 +8,15 @@ COPY go.mod go.sum* ./
 RUN go mod download
 
 COPY . .
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/aegis-gateway ./cmd/gateway && \
+ARG VERSION=dev
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/aegis-gateway ./cmd/gateway && \
     CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/aegis-killswitch ./cmd/killswitch && \
     CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/aegis-cli ./cmd/cli
 
 FROM alpine:3.25
+LABEL org.opencontainers.image.source="https://github.com/Aryanshanu/aegis" \
+      org.opencontainers.image.description="Aegis: the policy gate and kill switch for AI agents" \
+      org.opencontainers.image.licenses="MIT"
 RUN apk add --no-cache ca-certificates tzdata && \
     adduser -D -H -u 10001 aegis
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.0
+## 1.1.0 (2026-12-14)
 
 ### Security
 - Control-plane routes now require `AEGIS_ADMIN_TOKEN`; the gateway refuses to start with default or short secrets outside `AEGIS_DEV_MODE`.
@@ -29,6 +29,11 @@
 - Grafana SOC dashboard and Prometheus alert rules.
 - Go SDK: public type aliases (usable from other modules), `Execute` with `ErrBlocked`, `AdminClient`. Python: `AegisAdmin`, `raise_on_quarantine`.
 - Audit hash chain covers every field, resumes after restart, and persist failures are counted.
+
+### Project
+- Interactive project site with an in-browser attack console, checked against the real gateway in CI.
+- Dashboard upgraded to React 19, Vite 8 and TypeScript 7, restyled to the Aegis identity.
+- Container image published to `ghcr.io/aryanshanu/aegis` (amd64 and arm64) on every release.
 
 ### Breaking changes
 - Go 1.26 or newer is required (go-redis v9.24 and pgx v5.13 need it). Dependencies upgraded to clear govulncheck/Trivy findings: pgx v5.13.0, golang-jwt v5.4.0 (CVE-2025-30204), go-redis v9.24.1, golang.org/x/text v0.41.0.
