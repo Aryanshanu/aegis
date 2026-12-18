@@ -1,3 +1,150 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
+
+/* Aegis brand palette, night variant: stock colour names are remapped so every utility
+   uses it. slate = indigo neutrals, sky/violet/cyan/indigo = periwinkle accent,
+   rose/pink = stain pink (threats), emerald = teal (allowed), amber/orange = review. */
+
+@theme {
+  --color-slate-50: #f5f6fa;
+  --color-slate-100: #ecedf4;
+  --color-slate-200: #dcdde9;
+  --color-slate-300: #b9bad3;
+  --color-slate-400: #9496b7;
+  --color-slate-500: #6c6f97;
+  --color-slate-600: #4c4e78;
+  --color-slate-700: #363860;
+  --color-slate-800: #26274b;
+  --color-slate-900: #1a1b3a;
+  --color-slate-950: #11102a;
+
+  --color-sky-50: #f1f0fe;
+  --color-sky-100: #e2e1fc;
+  --color-sky-200: #c9c8f8;
+  --color-sky-300: #b3b1f4;
+  --color-sky-400: #9c99ee;
+  --color-sky-500: #7f7ce3;
+  --color-sky-600: #6461d0;
+  --color-sky-700: #4e4bb0;
+  --color-sky-800: #3a3888;
+  --color-sky-900: #2a2963;
+  --color-sky-950: #1b1a42;
+
+  --color-violet-50: #f1f0fe;
+  --color-violet-100: #e2e1fc;
+  --color-violet-200: #c9c8f8;
+  --color-violet-300: #b3b1f4;
+  --color-violet-400: #9c99ee;
+  --color-violet-500: #7f7ce3;
+  --color-violet-600: #6461d0;
+  --color-violet-700: #4e4bb0;
+  --color-violet-800: #3a3888;
+  --color-violet-900: #2a2963;
+  --color-violet-950: #1b1a42;
+
+  --color-cyan-50: #f1f0fe;
+  --color-cyan-100: #e2e1fc;
+  --color-cyan-200: #c9c8f8;
+  --color-cyan-300: #b3b1f4;
+  --color-cyan-400: #9c99ee;
+  --color-cyan-500: #7f7ce3;
+  --color-cyan-600: #6461d0;
+  --color-cyan-700: #4e4bb0;
+  --color-cyan-800: #3a3888;
+  --color-cyan-900: #2a2963;
+  --color-cyan-950: #1b1a42;
+
+  --color-indigo-50: #f1f0fe;
+  --color-indigo-100: #e2e1fc;
+  --color-indigo-200: #c9c8f8;
+  --color-indigo-300: #b3b1f4;
+  --color-indigo-400: #9c99ee;
+  --color-indigo-500: #7f7ce3;
+  --color-indigo-600: #6461d0;
+  --color-indigo-700: #4e4bb0;
+  --color-indigo-800: #3a3888;
+  --color-indigo-900: #2a2963;
+  --color-indigo-950: #1b1a42;
+
+  --color-rose-50: #fdf0f4;
+  --color-rose-100: #fbe0e9;
+  --color-rose-200: #f7c2d4;
+  --color-rose-300: #f29bb8;
+  --color-rose-400: #ec6e97;
+  --color-rose-500: #de4677;
+  --color-rose-600: #c8305f;
+  --color-rose-700: #a3244c;
+  --color-rose-800: #7e1c3b;
+  --color-rose-900: #5c152b;
+  --color-rose-950: #3a0c1a;
+
+  --color-pink-50: #fdf0f4;
+  --color-pink-100: #fbe0e9;
+  --color-pink-200: #f7c2d4;
+  --color-pink-300: #f29bb8;
+  --color-pink-400: #ec6e97;
+  --color-pink-500: #de4677;
+  --color-pink-600: #c8305f;
+  --color-pink-700: #a3244c;
+  --color-pink-800: #7e1c3b;
+  --color-pink-900: #5c152b;
+  --color-pink-950: #3a0c1a;
+
+  --color-emerald-50: #eaf8f5;
+  --color-emerald-100: #cdefe7;
+  --color-emerald-200: #9fe0d1;
+  --color-emerald-300: #6acdb8;
+  --color-emerald-400: #3db89f;
+  --color-emerald-500: #1e9c84;
+  --color-emerald-600: #0c7364;
+  --color-emerald-700: #0a5c50;
+  --color-emerald-800: #08473f;
+  --color-emerald-900: #06342e;
+  --color-emerald-950: #03201c;
+
+  --color-amber-50: #fdf6e9;
+  --color-amber-100: #faeac9;
+  --color-amber-200: #f5d594;
+  --color-amber-300: #f0be5f;
+  --color-amber-400: #e9a538;
+  --color-amber-500: #d18a1c;
+  --color-amber-600: #9a5a00;
+  --color-amber-700: #7a4700;
+  --color-amber-800: #5c3600;
+  --color-amber-900: #432700;
+  --color-amber-950: #2a1800;
+
+  --color-orange-50: #fdf6e9;
+  --color-orange-100: #faeac9;
+  --color-orange-200: #f5d594;
+  --color-orange-300: #f0be5f;
+  --color-orange-400: #e9a538;
+  --color-orange-500: #d18a1c;
+  --color-orange-600: #9a5a00;
+  --color-orange-700: #7a4700;
+  --color-orange-800: #5c3600;
+  --color-orange-900: #432700;
+  --color-orange-950: #2a1800;
+
+  --font-sans:
+    'Schibsted Grotesk Variable', 'Schibsted Grotesk', ui-sans-serif, system-ui,
+    sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/*
+  The default border color has changed to `currentcolor` in Tailwind CSS v4,
+  so we've added these compatibility styles to make sure everything still
+  looks the same as it did with Tailwind CSS v3.
+
+  If we ever want to remove these styles, we need to add an explicit border
+  color utility to any element that depends on these defaults.
+*/
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
+}
