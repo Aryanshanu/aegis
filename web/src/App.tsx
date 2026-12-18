@@ -119,7 +119,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
-      <header className="border-b border-slate-800 bg-slate-900/70 backdrop-blur">
+      <header className="border-b border-slate-800 bg-slate-900/70 backdrop-blur-sm">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400 ring-1 ring-sky-500/30">
@@ -181,7 +181,7 @@ export default function App() {
               <input
                 value={simAgent}
                 onChange={(e) => setSimAgent(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-200 focus:border-sky-500 focus:outline-none"
+                className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-200 focus:border-sky-500 focus:outline-hidden"
                 placeholder="Agent ID"
               />
             </div>
@@ -398,12 +398,12 @@ export default function App() {
                     <td className="py-2 font-mono text-slate-300">{ev.latency_ms.toFixed(2)}ms</td>
                     <td className="py-2 text-slate-300">
                       {ev.redactions_count > 0 && (
-                        <span className="mr-1.5 rounded bg-violet-500/20 px-1.5 py-0.5 text-[10px] text-violet-300">
+                        <span className="mr-1.5 rounded-sm bg-violet-500/20 px-1.5 py-0.5 text-[10px] text-violet-300">
                           {ev.redactions_count} redacted
                         </span>
                       )}
                       {ev.council_invoked && (
-                        <span className="mr-1.5 rounded bg-pink-500/20 px-1.5 py-0.5 text-[10px] text-pink-300">
+                        <span className="mr-1.5 rounded-sm bg-pink-500/20 px-1.5 py-0.5 text-[10px] text-pink-300">
                           council
                         </span>
                       )}
