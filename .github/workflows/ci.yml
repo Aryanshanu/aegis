@@ -3,17 +3,28 @@ name: CI
 on:
   push:
     branches: [main, master]
+    tags: ["v*"]
   pull_request:
+
+# A new push cancels the older run on the SAME branch/PR. Tag (release) runs are never cancelled.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   python:
     name: Python ${{ matrix.python-version }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         python-version: ["3.11", "3.13"]
+        exclude:
+          # Ordinary PR/branch runs: one macOS Python version. Full matrix on main and release tags.
+          - os: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && 'none' || 'macos-latest' }}
+            python-version: "3.11"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -38,6 +49,7 @@ jobs:
   go:
     name: Go static binary (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -71,6 +83,7 @@ jobs:
     # get through there, and the job asserts the status says so.
     name: postmark attack repro (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -112,6 +125,7 @@ jobs:
     # trusts Sentinel's per-session CA on each OS (Go on macOS may ignore SSL_CERT_FILE). No secrets involved.
     name: github-mcp TLS inspection (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -143,6 +157,7 @@ jobs:
     # pointed at it for leak.test so the control run (no sandbox) must SEE the lookup before the sandboxed run counts.
     name: case 7 DNS leak (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -163,12 +178,14 @@ jobs:
       - name: Point the system resolver at the fake DNS server for leak.test (Linux, systemd-resolved)
         if: runner.os == 'Linux'
         run: |
+          # Global drop-in with a routing-only domain: ONLY *.leak.test goes to the fake server. The interface's own
+          # DNS servers (needed to reach github.com) are left untouched.
           IP=$(python -c "import socket;s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.connect(('192.0.2.1',9));print(s.getsockname()[0])")
-          IFACE=$(ip route get 192.0.2.1 | awk '{for(i=1;i<=NF;i++) if($i=="dev") print $(i+1)}' | head -1)
-          echo "lan=$IP iface=$IFACE"
-          sudo resolvectl dns "$IFACE" "$IP:5354"
-          sudo resolvectl domain "$IFACE" "~leak.test"
-          resolvectl status "$IFACE" | head -12
+          echo "lan=$IP"
+          sudo mkdir -p /etc/systemd/resolved.conf.d
+          printf '[Resolve]\nDNS=%s:5354\nDomains=~leak.test\n' "$IP" | sudo tee /etc/systemd/resolved.conf.d/leak-test.conf
+          sudo systemctl restart systemd-resolved
+          resolvectl query github.com | head -3
       - name: Point the system resolver at the fake DNS server for leak.test (macOS, /etc/resolver)
         if: runner.os == 'macOS'
         run: |
@@ -185,3 +202,15 @@ jobs:
       - name: "Case 7 (Windows: proxy route + controls only; no native sandbox)"
         if: runner.os == 'Windows'
         run: python -m unittest tests.test_dns_leak -v
+      - name: Restore DNS and report leftovers (always)
+        if: always()
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            sudo rm -f /etc/systemd/resolved.conf.d/leak-test.conf && sudo systemctl restart systemd-resolved || true
+          elif [ "$RUNNER_OS" = "macOS" ]; then
+            sudo rm -f /etc/resolver/leak.test || true
+          fi
+          pkill -f "mcp_sentinel|sentinel wrap" || true
+          python -c "import socket; print('github.com ->', socket.gethostbyname('github.com'))" || echo "WARNING: cannot resolve github.com"
+          ps aux | grep -E "python|pasta|bwrap" | grep -v grep || echo "no leftover test processes"
+        shell: bash

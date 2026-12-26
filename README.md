@@ -144,6 +144,13 @@ python -m sentinel manifest-pull --registry http://127.0.0.1:8790 --name postmar
 - Go parity: Ed25519 manifest verification, `remote`, `ui`, `doctor`, registry, and OS sandbox wrapping are Python-only.
 - Hosted/team community manifest registry service + approval UI.
 
+### DNS exfiltration (case 7)
+Tested with a fake DNS server that records every query for `<secret>.leak.test` (system resolver, direct UDP/TCP DNS to the machine's LAN address, pasta forwarding, and sentinel's own proxy).
+- **Linux (bwrap + pasta): verified in CI** (Ubuntu runner; the unsandboxed control saw the lookup, the sandboxed run leaked nothing).
+- **macOS: UNVERIFIED.** A system service outside the Seatbelt sandbox performs lookups, so this is where a real leak is most likely. Treat DNS as unprotected on macOS until the case 7 CI job passes.
+- **Windows: no sandbox**, so a server can resolve any name directly. Only the proxy route is covered.
+- **The proxy refuses non-allowlisted hosts before resolving them, but only when an allowlist exists.** With no `--allow-host`/manifest allowlist, the proxy resolves whatever name a server asks for and can itself leak data through DNS. Always run with an allowlist.
+
 ## Run Tests
 
 ```powershell
