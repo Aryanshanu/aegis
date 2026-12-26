@@ -106,3 +106,34 @@ jobs:
       - name: "Run attack reproduction (Windows - known gap documented by case 6a)"
         if: runner.os == 'Windows'
         run: python -m unittest tests.test_postmark_attack -v
+
+  github-mcp-tls:
+    # Real third-party Go server (github/github-mcp-server) through Sentinel with a DUMMY token. Settles whether Go
+    # trusts Sentinel's per-session CA on each OS (Go on macOS may ignore SSL_CERT_FILE). No secrets involved.
+    name: github-mcp TLS inspection (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            asset: github-mcp-server_Linux_x86_64.tar.gz
+          - os: macos-latest
+            asset: github-mcp-server_Darwin_arm64.tar.gz
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install --upgrade pip "cryptography>=42"
+      - name: Download and verify github-mcp-server (build attestation)
+        run: |
+          mkdir -p "$RUNNER_TEMP/ghmcp" && cd "$RUNNER_TEMP/ghmcp"
+          gh release download v2.4.2 --repo github/github-mcp-server --pattern "${{ matrix.asset }}"
+          gh attestation verify "${{ matrix.asset }}" --repo github/github-mcp-server
+          tar -xzf "${{ matrix.asset }}"
+          ls -l
+      - name: Probe TLS inspection with a real Go MCP server
+        run: python scripts/ghmcp_probe.py "$RUNNER_TEMP/ghmcp/github-mcp-server"
