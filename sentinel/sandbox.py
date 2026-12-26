@@ -183,6 +183,17 @@ def detect_sandbox_status(
     )
 
 
+def _seatbelt_path_forms(path: Path) -> list[str]:
+    """Seatbelt matches REAL paths, so on macOS emit the symlink-resolved form too
+    (e.g. /var/folders/... -> /private/var/folders/..., /tmp -> /private/tmp)."""
+    forms = [path.as_posix() if hasattr(path, "as_posix") else str(path)]
+    if platform.system().lower() == "darwin":
+        real = os.path.realpath(forms[0])
+        if real not in forms:
+            forms.append(real)
+    return forms
+
+
 def build_seatbelt_profile(
     *,
     deny_paths: Sequence[Path],
@@ -199,10 +210,10 @@ def build_seatbelt_profile(
         ";; Deny reads and writes to sensitive credential paths and Sentinel state.",
     ]
     for path in deny_paths:
-        posix_path = path.as_posix() if hasattr(path, "as_posix") else str(path)
-        escaped = _sb_escape(posix_path)
-        lines.append(f'(deny file-read* file-write* (subpath "{escaped}"))')
-        lines.append(f'(deny file-read* file-write* (literal "{escaped}"))')
+        for posix_path in _seatbelt_path_forms(path):
+            escaped = _sb_escape(posix_path)
+            lines.append(f'(deny file-read* file-write* (subpath "{escaped}"))')
+            lines.append(f'(deny file-read* file-write* (literal "{escaped}"))')
 
     lines.extend(
         [
@@ -213,17 +224,18 @@ def build_seatbelt_profile(
         ]
     )
     for wp in write_paths:
-        posix_wp = wp.as_posix() if hasattr(wp, "as_posix") else str(wp)
-        escaped = _sb_escape(posix_wp)
-        lines.append(f'(allow file-write* (subpath "{escaped}"))')
+        for posix_wp in _seatbelt_path_forms(wp):
+            escaped = _sb_escape(posix_wp)
+            lines.append(f'(allow file-write* (subpath "{escaped}"))')
 
     lines.append("")
     if proxy_only:
         lines.append(";; Hard egress lock: block all outbound sockets except Sentinel's loopback proxy.")
         lines.append("(deny network-outbound)")
         if proxy_port is not None:
+            # sandbox-exec only accepts `*` or `localhost` as the host in a network address ("127.0.0.1:port"
+            # is rejected with "host must be * or localhost"); `localhost` covers the loopback proxy.
             lines.append(f'(allow network-outbound (remote ip "localhost:{proxy_port}"))')
-            lines.append(f'(allow network-outbound (remote ip "127.0.0.1:{proxy_port}"))')
     return "\n".join(lines) + "\n"
 
 

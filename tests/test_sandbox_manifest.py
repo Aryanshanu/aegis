@@ -116,7 +116,8 @@ class TestSandboxBackends(unittest.TestCase):
         self.assertIn("(deny file-write*)", profile)
         self.assertIn('(allow file-write* (subpath "/tmp"))', profile)
         self.assertIn("(deny network-outbound)", profile)
-        self.assertIn('(allow network-outbound (remote ip "127.0.0.1:54321"))', profile)
+        self.assertIn('(allow network-outbound (remote ip "localhost:54321"))', profile)
+        self.assertNotIn('127.0.0.1:54321', profile)  # sandbox-exec rejects numeric hosts
 
     def test_bwrap_command_offline_vs_proxied(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="bwrap_test_"))
