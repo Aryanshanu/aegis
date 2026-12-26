@@ -253,6 +253,22 @@ def _lan_ip() -> str:
 
 
 class TestDnsLeak(unittest.TestCase):
+    dns: FakeDns | None = None
+    dns_error: str = ""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        # One fake DNS server for the whole class: re-binding the same fixed port per test races with socket teardown.
+        try:
+            cls.dns = FakeDns(DNS_PORT)
+        except OSError as e:
+            cls.dns_error = f"cannot bind fake DNS on port {DNS_PORT}: {e}"
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        if cls.dns:
+            cls.dns.stop()
+
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="mcp_sentinel_dns_"))
         self.lan = _lan_ip()
@@ -260,12 +276,11 @@ class TestDnsLeak(unittest.TestCase):
             if REQUIRE_SANDBOX:
                 self.fail("no non-loopback address on this runner; cannot test direct DNS to the LAN address")
             self.skipTest("no non-loopback network address available")
-        try:
-            self.dns = FakeDns(DNS_PORT)
-        except OSError as e:
+        if self.dns is None:
             if REQUIRE_RESOLVER:
-                self.fail(f"cannot bind fake DNS on port {DNS_PORT}: {e}")
-            self.skipTest(f"cannot bind fake DNS on port {DNS_PORT}: {e}")
+                self.fail(self.dns_error)
+            self.skipTest(self.dns_error)
+        self.dns.queries.clear()
         cert, key = _make_self_signed_cert(self.tmp, ENDPOINT_HOST)
         self.cert = cert
         self.endpoint = _RecordingUpstream(use_tls=True, cert_path=cert, key_path=key, bind_host=ENDPOINT_HOST)
@@ -285,8 +300,6 @@ class TestDnsLeak(unittest.TestCase):
         self.net_isolation = st["net_isolation"]
 
     def tearDown(self) -> None:
-        if hasattr(self, "dns"):
-            self.dns.stop()
         if hasattr(self, "endpoint"):
             self.endpoint.stop()
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -362,6 +375,8 @@ class TestDnsLeak(unittest.TestCase):
         if sys.platform != "darwin" and resolver_ok:
             self.assertNotEqual(res["resolver"], "RESOLVED", res)
 
+
+class TestPastaNoDns(unittest.TestCase):
     def test_pasta_argv_does_not_forward_dns(self) -> None:
         from sentinel.sandbox import build_bwrap_command
 
