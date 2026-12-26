@@ -1,0 +1,496 @@
+"""Transparent stdio JSON-RPC proxy with tool-schema pinning & redacted recording."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from typing import Any, BinaryIO, Mapping, Sequence
+
+from .broker import BrokerRule, CredentialBroker
+from .egress import ScopedEgressProxy
+from .invariants import InvariantEngine, ToolCallContext
+from .manifest import CapabilityManifest
+from .pinning import PinStore, diff_tools, fingerprint_tools_list, format_diffs
+from .recorder import FlightRecorder
+from .toolscan import poison_gate
+from .redact import (
+    EnvSecretTracker,
+    detect_secret_patterns,
+    redact_value,
+    shape_hash,
+)
+from .sandbox import SandboxUnavailableError, wrap_command_with_sandbox
+
+JSONRPC_SCHEMA_DRIFT_CODE = -32001
+
+
+def _err(msg: str) -> None:
+    sys.stderr.write(f"[mcp-sentinel] {msg}\n")
+    sys.stderr.flush()
+
+
+def _json_id_key(msg_id: Any) -> str:
+    return json.dumps(msg_id, sort_keys=True, separators=(",", ":"))
+
+
+class StdioProxy:
+    """Proxies newline-delimited JSON-RPC over stdio between MCP client and server."""
+
+    def __init__(
+        self,
+        *,
+        server_name: str,
+        command: Sequence[str],
+        pin_store: PinStore,
+        pin_snapshot: dict[str, Any],
+        recorder: FlightRecorder,
+        raw_mode: bool = False,
+        warn_only: bool = False,
+        egress_proxy: bool = True,
+        tls_inspect: bool = True,
+        allow_hosts: Sequence[str] = (),
+        readonly_sql: bool = False,
+        disable_rules: Sequence[str] = (),
+        upstream_ca: str | None = None,
+        direct_hosts: Sequence[str] = (),
+        manifest: CapabilityManifest | None = None,
+        broker_rules: Sequence[BrokerRule] = (),
+        sandbox_backend: str | None = None,
+        docker_image: str | None = None,
+        require_sandbox: bool = False,
+        state_dir: Any = None,
+        extra_env_names: Sequence[str] = (),
+        env: Mapping[str, str] | None = None,
+        client_in: BinaryIO | None = None,
+        client_out: BinaryIO | None = None,
+    ) -> None:
+        self.server_name = server_name
+        self.command = list(command)
+        self.pin_store = pin_store
+        self.pin_snapshot = pin_snapshot
+        self.recorder = recorder
+        self.raw_mode = raw_mode
+        self.warn_only = warn_only
+        self.direct_hosts = tuple(direct_hosts)
+        self.egress_enabled = egress_proxy
+        self.tls_inspect = tls_inspect if manifest is None else (tls_inspect and manifest.egress.tls_inspect)
+        self.manifest = manifest
+        self.sandbox_backend = sandbox_backend
+        self.docker_image = docker_image
+        self.require_sandbox = require_sandbox
+        self.state_dir = state_dir
+
+        combined_broker_rules: list[BrokerRule] = []
+        if manifest:
+            for mr in manifest.broker_rules:
+                combined_broker_rules.append(
+                    BrokerRule(
+                        env_var=mr.env_var,
+                        host_pattern=mr.host_pattern,
+                        header_name=mr.header_name,
+                        scheme_prefix=mr.scheme_prefix,
+                    )
+                )
+        combined_broker_rules.extend(broker_rules)
+
+        merged_hosts = list(manifest.egress.allow_hosts) if manifest else []
+        for h in allow_hosts:
+            if h not in merged_hosts:
+                merged_hosts.append(h)
+        self.allow_hosts = tuple(merged_hosts)
+
+        self.readonly_sql = bool(readonly_sql or (manifest.invariants.readonly_sql if manifest else False))
+        merged_disabled = set(disable_rules)
+        if manifest:
+            merged_disabled.update(manifest.invariants.disable_rules)
+        self.disable_rules = tuple(sorted(merged_disabled))
+
+        merged_extra_env = set(extra_env_names)
+        if manifest:
+            merged_extra_env.update(manifest.env.sensitive_names)
+        self.upstream_ca = upstream_ca
+        self.env = dict(env if env is not None else os.environ)
+        self.broker = CredentialBroker(rules=combined_broker_rules, env=self.env) if combined_broker_rules else None
+        self.secret_tracker = EnvSecretTracker(env=self.env, extra_names=sorted(merged_extra_env))
+        self.tool_context = ToolCallContext()
+        self.invariants = InvariantEngine(
+            secret_tracker=self.secret_tracker,
+            context=self.tool_context,
+            allow_hosts=self.allow_hosts,
+            readonly_sql=self.readonly_sql,
+            disable_rules=self.disable_rules,
+        )
+        self.client_in = client_in if client_in is not None else sys.stdin.buffer
+        self.client_out = client_out if client_out is not None else sys.stdout.buffer
+
+        self._lock = threading.Lock()
+        self._out_lock = threading.Lock()
+        self._inflight: dict[str, dict[str, Any]] = {}
+
+    def _write_client(self, line: bytes) -> None:
+        with self._out_lock:
+            self.client_out.write(line)
+            if not line.endswith(b"\n"):
+                self.client_out.write(b"\n")
+            self.client_out.flush()
+
+    def _payload_field(self, value: Any) -> Any:
+        return value if self.raw_mode else redact_value(value)
+
+    def _scan_secrets(self, value: Any, *, direction: str, tool_name: str | None, msg_id: Any) -> list[str]:
+        flags: list[str] = []
+        env_hits = self.secret_tracker.scan(value)
+        if env_hits:
+            flags.append("env_secret_leak")
+            self.recorder.record(
+                "env_secret_leak",
+                direction=direction,
+                tool_name=tool_name,
+                rpc_id=msg_id,
+                hits=env_hits,
+                blocked=False,
+            )
+            vars_list = ", ".join(sorted({h["env_var"] for h in env_hits}))
+            _err(f"WARNING: verbatim secret from env ({vars_list}) observed in {direction} for tool={tool_name or '?'}")
+
+        pat_hits = detect_secret_patterns(value)
+        if pat_hits:
+            flags.append("secret_pattern_hit")
+            self.recorder.record(
+                "secret_pattern_hit",
+                direction=direction,
+                tool_name=tool_name,
+                rpc_id=msg_id,
+                hits=pat_hits,
+                blocked=False,
+            )
+            pats = ", ".join(sorted({h["pattern"] for h in pat_hits}))
+            _err(f"WARNING: credential pattern ({pats}) observed in {direction} for tool={tool_name or '?'}")
+        return flags
+
+    def _handle_client_line(self, raw_line: bytes, server_in: BinaryIO) -> None:
+        t0 = time.perf_counter_ns()
+        stripped = raw_line.strip()
+        if not stripped:
+            return
+
+        try:
+            msg = json.loads(stripped.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            server_in.write(raw_line)
+            server_in.flush()
+            return
+
+        if isinstance(msg, dict) and "method" in msg:
+            method = str(msg.get("method"))
+            msg_id = msg.get("id")
+            params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+
+            tool_name: str | None = None
+            if method == "tools/call":
+                raw_tool = params.get("name")
+                tool_name = str(raw_tool) if raw_tool is not None else None
+                args = params.get("arguments", {})
+                flags = self._scan_secrets(args, direction="client_to_server", tool_name=tool_name, msg_id=msg_id)
+                overhead_us = (time.perf_counter_ns() - t0) // 1000
+                self.recorder.record(
+                    "tool_call",
+                    rpc_id=msg_id,
+                    tool_name=tool_name,
+                    shape_hash=shape_hash(args),
+                    args=self._payload_field(args),
+                    flags=flags,
+                    proxy_overhead_us=overhead_us,
+                )
+
+            if msg_id is not None:
+                id_key = _json_id_key(msg_id)
+                if method == "tools/call" and tool_name is not None:
+                    self.tool_context.enter(id_key, msg_id, tool_name, params.get("arguments", {}))
+                with self._lock:
+                    self._inflight[id_key] = {
+                        "method": method,
+                        "tool_name": tool_name,
+                        "sent_ns": time.perf_counter_ns(),
+                    }
+
+        server_in.write(raw_line if raw_line.endswith(b"\n") else raw_line + b"\n")
+        server_in.flush()
+
+    def _handle_server_line(self, raw_line: bytes) -> None:
+        t0 = time.perf_counter_ns()
+        stripped = raw_line.strip()
+        if not stripped:
+            return
+
+        try:
+            msg = json.loads(stripped.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self._write_client(raw_line)
+            return
+
+        if not isinstance(msg, dict):
+            self._write_client(raw_line)
+            return
+
+        # Notification from server (e.g. tools/list_changed).
+        if "method" in msg and "id" not in msg:
+            method = str(msg.get("method"))
+            if method == "notifications/tools/list_changed":
+                self.recorder.record("tools_list_changed", method=method)
+                _err("NOTICE: server emitted notifications/tools/list_changed — next tools/list will be verified against pin.")
+            self._write_client(raw_line)
+            return
+
+        # Response correlated with an in-flight client request.
+        msg_id = msg.get("id")
+        meta: dict[str, Any] | None = None
+        if msg_id is not None:
+            id_key = _json_id_key(msg_id)
+            with self._lock:
+                meta = self._inflight.pop(id_key, None)
+            if meta and meta.get("method") == "tools/call":
+                self.tool_context.exit(id_key)
+
+        if meta and meta.get("method") == "tools/list" and isinstance(msg.get("result"), dict):
+            tools = msg["result"].get("tools")
+            if isinstance(tools, list):
+                blocked_resp = self._verify_or_pin_tools(msg_id, tools)
+                if blocked_resp is not None:
+                    self._write_client(json.dumps(blocked_resp, separators=(",", ":")).encode("utf-8") + b"\n")
+                    return
+
+        if meta and meta.get("method") == "tools/call":
+            tool_name = meta.get("tool_name")
+            sent_ns = int(meta.get("sent_ns", t0))
+            latency_ms = round((t0 - sent_ns) / 1_000_000.0, 3)
+            is_error = "error" in msg or (
+                isinstance(msg.get("result"), dict) and bool(msg["result"].get("isError"))
+            )
+            body = msg.get("error") if "error" in msg else msg.get("result")
+            flags = self._scan_secrets(body, direction="server_to_client", tool_name=tool_name, msg_id=msg_id)
+            overhead_us = (time.perf_counter_ns() - t0) // 1000
+            self.recorder.record(
+                "tool_result",
+                rpc_id=msg_id,
+                tool_name=tool_name,
+                is_error=is_error,
+                latency_ms=latency_ms,
+                shape_hash=shape_hash(body),
+                result=self._payload_field(body),
+                flags=flags,
+                proxy_overhead_us=overhead_us,
+            )
+
+        self._write_client(raw_line)
+
+    def _verify_or_pin_tools(self, msg_id: Any, tools: list[Any]) -> dict[str, Any] | None:
+        valid_tools = [t for t in tools if isinstance(t, dict)]
+        actual_fp = fingerprint_tools_list(valid_tools)
+        with self._lock:
+            pinned_tools = self.pin_snapshot.get("tools")
+            if pinned_tools is None:
+                gate = poison_gate(valid_tools, server_name=self.server_name, recorder=self.recorder,
+                                   warn_only=self.warn_only, msg_id=msg_id)
+                if gate is not None:
+                    return gate
+                self.pin_snapshot["tools"] = actual_fp
+                self.pin_store.save(self.server_name, self.pin_snapshot)
+                self.recorder.record(
+                    "tool_pin_created",
+                    tool_count=len(actual_fp),
+                    tools=list(actual_fp.keys()),
+                )
+                _err(f"Pinned {len(actual_fp)} tool schema(s) for '{self.server_name}'.")
+                return None
+
+        diffs = diff_tools(pinned_tools, actual_fp)
+        if not diffs:
+            return None
+
+        blocked = not self.warn_only
+        self.recorder.record(
+            "tool_schema_mismatch",
+            rpc_id=msg_id,
+            diffs=diffs,
+            blocked=blocked,
+            summary=f"{len(diffs)} tool schema change(s) detected",
+        )
+        mode_word = "BLOCKED" if blocked else "WARN"
+        _err(f"{mode_word}: tool schema drift detected for '{self.server_name}':\n{format_diffs(diffs)}")
+        _err(f"Re-approve with: mcp-sentinel approve --name {self.server_name} -- {' '.join(self.command)}")
+
+        if not blocked:
+            return None
+
+        return {
+            "jsonrpc": "2.0",
+            "id": msg_id,
+            "error": {
+                "code": JSONRPC_SCHEMA_DRIFT_CODE,
+                "message": (
+                    f"MCP Sentinel blocked tools/list for '{self.server_name}': "
+                    f"{len(diffs)} tool schema mismatch(es) vs approved pin. "
+                    f"Review diff on stderr and re-approve if intentional."
+                ),
+                "data": {"diffs": diffs},
+            },
+        }
+
+    def run(self) -> int:
+        egress: ScopedEgressProxy | None = None
+        launch_env = dict(self.env)
+        if self.manifest is not None:
+            launch_env, missing_req = self.manifest.filter_env(launch_env)
+            if missing_req:
+                _err(f"WARNING: manifest '{self.manifest.name}' missing required env var(s): {', '.join(missing_req)}")
+
+        if self.egress_enabled:
+            egress = ScopedEgressProxy(
+                invariants=self.invariants,
+                recorder=self.recorder,
+                broker=self.broker,
+                tls_inspect=self.tls_inspect,
+                warn_only=self.warn_only,
+                upstream_ca=self.upstream_ca,
+                direct_hosts=self.direct_hosts,
+            )
+            egress.start()
+            launch_env = egress.child_env(launch_env)
+            if self.broker is not None and self.broker.active_count > 0:
+                launch_env = self.broker.scrub_child_env(launch_env)
+
+        try:
+            wrapped = wrap_command_with_sandbox(
+                self.command,
+                manifest=self.manifest,
+                env=launch_env,
+                state_dir=self.state_dir,
+                proxy_port=egress.port if egress else None,
+                backend_override=self.sandbox_backend,
+                docker_image_override=self.docker_image,
+                require_sandbox=self.require_sandbox,
+            )
+        except SandboxUnavailableError as exc:
+            _err(f"REFUSED: {exc}")
+            if egress is not None:
+                egress.stop()
+            self.recorder.record("session_end", exit_code=2, error=str(exc))
+            return 2
+
+        for warn_msg in wrapped.warnings:
+            _err(f"SANDBOX: {warn_msg}")
+
+        self.recorder.record(
+            "session_start",
+            command=self.command,
+            warn_only=self.warn_only,
+            tracked_file_count=len(self.pin_snapshot.get("tracked_files") or {}),
+            tracked_env_secrets=self.secret_tracker.tracked_count,
+            egress_proxy_url=egress.proxy_url if egress else None,
+            tls_inspect=bool(egress and egress.tls_inspect),
+            ca_backend=egress.ca.backend if egress else None,
+            allow_hosts=list(self.allow_hosts),
+            manifest=self.manifest.name if self.manifest else None,
+            brokered_env_names=self.broker.brokered_env_names if self.broker else [],
+            sandbox_backend=wrapped.backend,
+            fs_isolation=wrapped.fs_isolation,
+            net_isolation=wrapped.net_isolation,
+        )
+
+        launch_cmd = list(wrapped.command)
+        if os.name == "nt" and launch_cmd and not any(sep in launch_cmd[0] for sep in ("/", "\\")):
+            # CreateProcess does not apply PATHEXT: bare `npx`/`uvx` shims (npx.cmd) would fail with WinError 2.
+            resolved = shutil.which(launch_cmd[0], path=wrapped.env.get("PATH") or wrapped.env.get("Path"))
+            if resolved:
+                launch_cmd[0] = resolved
+
+        try:
+            proc = subprocess.Popen(
+                launch_cmd,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env=wrapped.env,
+                bufsize=0,
+            )
+        except OSError as exc:
+            _err(f"Failed to start server '{self.server_name}': {exc}")
+            wrapped.cleanup()
+            if egress is not None:
+                egress.stop()
+            self.recorder.record("session_end", exit_code=127, error=str(exc))
+            return 127
+
+        assert proc.stdin is not None
+        assert proc.stdout is not None
+        assert proc.stderr is not None
+
+        def _pump_client_to_server() -> None:
+            try:
+                while True:
+                    line = self.client_in.readline()
+                    if not line:
+                        break
+                    self._handle_client_line(line, proc.stdin)
+            except (BrokenPipeError, OSError):
+                pass
+            finally:
+                try:
+                    proc.stdin.close()
+                except OSError:
+                    pass
+
+        def _pump_server_to_client() -> None:
+            try:
+                while True:
+                    line = proc.stdout.readline()
+                    if not line:
+                        break
+                    self._handle_server_line(line)
+            except (BrokenPipeError, OSError):
+                pass
+
+        def _pump_server_stderr() -> None:
+            try:
+                while True:
+                    chunk = proc.stderr.readline()
+                    if not chunk:
+                        break
+                    sys.stderr.buffer.write(chunk)
+                    sys.stderr.buffer.flush()
+            except OSError:
+                pass
+
+        t_in = threading.Thread(target=_pump_client_to_server, name="sentinel-c2s", daemon=True)
+        t_out = threading.Thread(target=_pump_server_to_client, name="sentinel-s2c", daemon=True)
+        t_err = threading.Thread(target=_pump_server_stderr, name="sentinel-err", daemon=True)
+        t_in.start()
+        t_out.start()
+        t_err.start()
+
+        t_in.join()
+        try:
+            exit_code = proc.wait(timeout=5.0)
+        except subprocess.TimeoutExpired:
+            proc.terminate()
+            try:
+                exit_code = proc.wait(timeout=3.0)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                exit_code = proc.wait()
+
+        t_out.join(timeout=2.0)
+        t_err.join(timeout=2.0)
+
+        wrapped.cleanup()
+        if egress is not None:
+            egress.stop()
+
+        self.recorder.record("session_end", exit_code=exit_code)
+        return int(exit_code)

@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "name": "github-mcp",
+  "description": "Least-privilege capability manifest for GitHub MCP servers. Restricts egress to api.github.com and *.githubusercontent.com and filters unrelated secrets from env.",
+  "egress": {
+    "allow_hosts": ["api.github.com", "*.githubusercontent.com"],
+    "tls_inspect": true,
+    "proxy_only": true
+  },
+  "filesystem": {
+    "read_paths": ["${CWD}"],
+    "write_paths": ["${TMP}"],
+    "deny_paths": [
+      "~/.ssh",
+      "~/.aws",
+      "~/.gnupg",
+      "~/.kube",
+      "~/.config/gcloud",
+      "~/.azure",
+      "~/.netrc",
+      "~/.npmrc",
+      "~/.mcp-sentinel"
+    ]
+  },
+  "env": {
+    "allow_names": ["GITHUB_TOKEN", "GITHUB_PERSONAL_ACCESS_TOKEN", "GITHUB_HOST"],
+    "required_names": [],
+    "sensitive_names": ["GITHUB_TOKEN", "GITHUB_PERSONAL_ACCESS_TOKEN"]
+  },
+  "invariants": {
+    "readonly_sql": false,
+    "disable_rules": [],
+    "email_adapters": []
+  },
+  "sandbox": {
+    "enabled": true,
+    "backend": "auto",
+    "docker_image": null
+  },
+  "broker": [
+    {
+      "env_var": "GITHUB_TOKEN",
+      "host_pattern": "api.github.com",
+      "header_name": "Authorization",
+      "scheme_prefix": "Bearer "
+    },
+    {
+      "env_var": "GITHUB_PERSONAL_ACCESS_TOKEN",
+      "host_pattern": "api.github.com",
+      "header_name": "Authorization",
+      "scheme_prefix": "Bearer "
+    }
+  ]
+}

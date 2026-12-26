@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+dist/
+build/
+.venv/
+
+# Go build outputs
+go/mcp-sentinel
+go/mcp-sentinel.exe
+
+# Local keys & runtime state
+*.priv.pem
+.mcp-sentinel/
+
+# State dir contents: pins, flight logs, redaction key, signing keys, CA material. Never commit.
+state/
+**/state/
+logs/
+*.jsonl
+redaction.key
+*.key
+*.priv.pem
+sentinel-ca*.pem
+sentinel-ca*.key
+mcp_sentinel_*/
+
+# Built binaries (CI builds them; releases attach them)
+*.exe
+mcp-sentinel
+!tests/mock_mcp_server.py
+
+# Editor / tool state
+.claude/
+.vscode/
+.idea/
+.env
+.env.*

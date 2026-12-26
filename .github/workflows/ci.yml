@@ -1,0 +1,108 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  python:
+    name: Python ${{ matrix.python-version }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install optional TLS dependency
+        run: python -m pip install --upgrade pip "cryptography>=42"
+      - name: Run full Python test suite
+        run: python -m unittest discover -s tests -v
+      - name: Check sandbox backend status
+        run: python -m sentinel sandbox-status --json
+      - name: Smoke test macOS Seatbelt sandbox
+        if: runner.os == 'macOS'
+        run: |
+          python -m sentinel wrap --name ci-smoke --approve --no-egress-proxy --sandbox seatbelt --state-dir "$RUNNER_TEMP/sentinel_ci" -- python -c "import sys; print('seatbelt-ok', file=sys.stderr)"
+      - name: Install and smoke test Linux bubblewrap sandbox
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y bubblewrap
+          python -m sentinel wrap --name ci-smoke --approve --no-egress-proxy --sandbox bwrap --state-dir "$RUNNER_TEMP/sentinel_ci" -- python -c "import sys; print('bwrap-ok', file=sys.stderr)"
+
+  go:
+    name: Go static binary (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - name: Run Go tests
+        working-directory: go
+        run: go test -v ./...
+      - name: Build static binary
+        working-directory: go
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            go build -trimpath -ldflags="-s -w" -o mcp-sentinel.exe .
+            ./mcp-sentinel.exe version
+          else
+            go build -trimpath -ldflags="-s -w" -o mcp-sentinel .
+            ./mcp-sentinel version
+          fi
+        shell: bash
+
+  attack-repro:
+    # Cases 1-6 of the harmless postmark-mcp reproduction (tests/test_postmark_attack.py).
+    # Linux/macOS: a hard-network sandbox is REQUIRED, so a missing/unusable sandbox fails the job instead
+    # of skipping case 6b. Windows has no native backend: case 6a documents that proxy-ignoring servers
+    # get through there, and the job asserts the status says so.
+    name: postmark attack repro (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install --upgrade pip "cryptography>=42"
+      - name: Install bubblewrap + pasta (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y bubblewrap passt
+          # Ubuntu 24.04 restricts unprivileged user namespaces via AppArmor; bwrap needs them.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || echo "sysctl key not present"
+          bwrap --version && pasta --version
+      - name: Require a hard-network sandbox (Linux/macOS)
+        if: runner.os != 'Windows'
+        run: |
+          python -m sentinel sandbox-status --json | tee status.json
+          python - <<'PY'
+          import json, sys
+          s = json.load(open("status.json"))
+          if not (s["available"] and str(s["net_isolation"]).startswith("hard")):
+              sys.exit(f"no hard-network sandbox: {s['backend']} net_isolation={s['net_isolation']}")
+          PY
+      - name: "Run attack reproduction (sandbox required on Linux/macOS)"
+        if: runner.os != 'Windows'
+        env:
+          SENTINEL_REQUIRE_SANDBOX: "1"
+        run: python -m unittest tests.test_postmark_attack -v
+      - name: "Run attack reproduction (Windows - known gap documented by case 6a)"
+        if: runner.os == 'Windows'
+        run: python -m unittest tests.test_postmark_attack -v

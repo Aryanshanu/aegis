@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mcp-sentinel"
+version = "0.9.0"
+description = "Local zero-trust enforcement layer for MCP servers: pinning, egress proxy, argument-to-egress invariants, tool-poisoning scan, OS sandbox, redacted flight recorder."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+tls = ["cryptography>=42"]
+
+[project.scripts]
+mcp-sentinel = "sentinel.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["sentinel*"]

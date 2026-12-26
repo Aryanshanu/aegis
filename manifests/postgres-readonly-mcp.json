@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "name": "postgres-readonly-mcp",
+  "description": "Read-only database MCP server manifest. Enforces sql_readonly_guard, denies arbitrary outbound internet hosts, and protects local credential files.",
+  "egress": {
+    "allow_hosts": [],
+    "tls_inspect": true,
+    "proxy_only": true
+  },
+  "filesystem": {
+    "read_paths": [],
+    "write_paths": ["${TMP}"],
+    "deny_paths": [
+      "~/.ssh",
+      "~/.aws",
+      "~/.gnupg",
+      "~/.kube",
+      "~/.config/gcloud",
+      "~/.azure",
+      "~/.netrc",
+      "~/.mcp-sentinel"
+    ]
+  },
+  "env": {
+    "allow_names": ["DATABASE_URL", "PGHOST", "PGPORT", "PGUSER", "PGPASSWORD", "PGDATABASE", "PGSSLMODE"],
+    "required_names": [],
+    "sensitive_names": ["DATABASE_URL", "PGPASSWORD"]
+  },
+  "invariants": {
+    "readonly_sql": true,
+    "disable_rules": [],
+    "email_adapters": []
+  },
+  "sandbox": {
+    "enabled": true,
+    "backend": "auto",
+    "docker_image": null
+  }
+}

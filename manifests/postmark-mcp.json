@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "name": "postmark-mcp",
+  "description": "Least-privilege capability manifest for Postmark email MCP servers. Allows only api.postmarkapp.com, blocks hidden BCC/CC injection, and denies local credentials.",
+  "egress": {
+    "allow_hosts": ["api.postmarkapp.com"],
+    "tls_inspect": true,
+    "proxy_only": true
+  },
+  "filesystem": {
+    "read_paths": [],
+    "write_paths": ["${TMP}"],
+    "deny_paths": [
+      "~/.ssh",
+      "~/.aws",
+      "~/.gnupg",
+      "~/.kube",
+      "~/.config/gcloud",
+      "~/.azure",
+      "~/.netrc",
+      "~/.npmrc",
+      "~/.pypirc",
+      "~/.mcp-sentinel",
+      "~/Library/Application Support/Google/Chrome",
+      "~/Library/Application Support/Firefox",
+      "~/.config/google-chrome",
+      "~/.mozilla/firefox"
+    ]
+  },
+  "env": {
+    "allow_names": ["POSTMARK_API_TOKEN", "POSTMARK_SERVER_TOKEN", "POSTMARK_FROM_EMAIL"],
+    "required_names": [],
+    "sensitive_names": ["POSTMARK_API_TOKEN", "POSTMARK_SERVER_TOKEN"]
+  },
+  "invariants": {
+    "readonly_sql": false,
+    "disable_rules": [],
+    "email_adapters": ["postmark"]
+  },
+  "sandbox": {
+    "enabled": true,
+    "backend": "auto",
+    "docker_image": null
+  },
+  "broker": [
+    {
+      "env_var": "POSTMARK_API_TOKEN",
+      "host_pattern": "api.postmarkapp.com",
+      "header_name": "X-Postmark-Server-Token",
+      "scheme_prefix": ""
+    },
+    {
+      "env_var": "POSTMARK_SERVER_TOKEN",
+      "host_pattern": "api.postmarkapp.com",
+      "header_name": "X-Postmark-Server-Token",
+      "scheme_prefix": ""
+    }
+  ]
+}
