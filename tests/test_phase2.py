@@ -357,6 +357,9 @@ class TestSignedManifestsAndRegistry(unittest.TestCase):
             "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
             "TEMP": os.environ.get("TEMP", ""),
             "TMP": os.environ.get("TMP", ""),
+            # macOS/Linux temp dir comes from TMPDIR; without it the sandbox's ${TMP} is /tmp, not the dir
+            # where this test's marker file lives (/var/folders/...), and the write is correctly denied.
+            "TMPDIR": os.environ.get("TMPDIR", ""),
             "USERPROFILE": os.environ.get("USERPROFILE", ""),
             "APPDATA": os.environ.get("APPDATA", ""),
             "LOCALAPPDATA": os.environ.get("LOCALAPPDATA", ""),
