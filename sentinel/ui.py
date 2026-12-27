@@ -686,7 +686,7 @@ function renderOverview(){
     <div class="layer">
       <div style="display:flex;justify-content:space-between;align-items:center">
         <span class="layer-num">${num}</span>
-        <span class="pill ${tone}">${num!=='Sandbox'?'BUILT IN':tone==='ok'?'AVAILABLE':'NOT AVAILABLE'}</span>
+        <span class="pill ${tone}">${num!=='Sandbox'?'BUILT IN':tone==='ok'?'READY':'NONE'}</span>
       </div>
       <div class="layer-name">${esc(name)}</div>
       <div class="layer-desc">${esc(desc)}</div>
