@@ -22,6 +22,10 @@ Filesystem, everything, memory, sequential thinking, fetch, git, time, SQLite, P
 Postmark's official server. Fetch and GitHub used the real internet. PostgreSQL was a real local database. Postmark's server ran
 unmodified, but against a local stand-in for its API, so no mail was sent.
 
+A small mail server of our own was also run against Postmark's real API, with the public test token that delivers nothing. The real
+API accepted a hidden `Bcc` and a hidden `Reply-To` without Sentinel. With Sentinel both were blocked, and a normal email was
+accepted. Postmark's official server refuses to start with that token, so it still has to be tried with a real account.
+
 ## Fixed
 
 | What went wrong | Now |
