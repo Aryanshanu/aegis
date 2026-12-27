@@ -1,4 +1,4 @@
-"""End-to-end tests for Phase 2+: Credential Brokering, Remote MCP Gateway, and Signed Manifests."""
+"""End-to-end tests for credential brokering, the remote gateway and signed manifests."""
 
 from __future__ import annotations
 

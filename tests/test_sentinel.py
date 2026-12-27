@@ -1,4 +1,4 @@
-"""End-to-end test suite for MCP Sentinel Week 1."""
+"""End-to-end tests for approval, the stdio proxy and the log."""
 
 from __future__ import annotations
 

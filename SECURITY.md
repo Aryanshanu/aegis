@@ -25,4 +25,4 @@ them are welcome as ordinary issues.
 
 ## Supported versions
 
-Only the latest release gets fixes.
+Only the newest version on `main` gets fixes. Do not use 0.9.0: it has [known bypasses](docs/AUDIT.md).

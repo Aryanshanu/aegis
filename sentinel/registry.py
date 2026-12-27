@@ -1,4 +1,4 @@
-"""Phase 2C: Ed25519 manifest signing, verification, and SHA-256 registry index."""
+"""Ed25519 manifest signing, verification, and SHA-256 registry index."""
 
 from __future__ import annotations
 

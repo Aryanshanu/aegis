@@ -1,4 +1,4 @@
-"""Layer 3: Deterministic argument-to-egress invariant engine (Week 2-3).
+"""Rules that compare an outgoing request with the tool call that caused it.
 
 Deterministic rules:
   1. email_recipient_subset  (Postmark, SendGrid, Mailgun, Resend, Gmail, Graph, SES + heuristic fallback)

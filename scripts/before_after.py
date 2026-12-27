@@ -38,7 +38,8 @@ def unpack_old_version(folder: str) -> Path:
     if archive.returncode:
         sys.exit(f"The {OLD} tag is missing. Run: git fetch origin tag {OLD}")
     with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
-        tar.extractall(folder)
+        # Older Python 3.10 and 3.11 builds have no extraction filter.
+        tar.extractall(folder, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
     return Path(folder)
 
 

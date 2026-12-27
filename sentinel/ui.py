@@ -1,6 +1,6 @@
 """Local loopback-only approval & flight-recorder dashboard (`sentinel ui`).
 
-Zero external dependencies — serves a high-craft offline SPA on 127.0.0.1:<port>
+Zero external dependencies — serves an offline page on 127.0.0.1:<port>
 with inline SVG visualizations, theme toggle, live filtering, diff drawer, and a
 per-session CSRF token protecting pin re-approval actions.
 """
@@ -456,7 +456,7 @@ DASHBOARD_HTML = r"""<!doctype html>
       </div>
       <div class="card">
         <div class="card-head">
-          <div><h2 class="card-title">5-Layer Enforcement Architecture</h2><div class="card-sub">Active defense-in-depth status on this host</div></div>
+          <div><h2 class="card-title">What Sentinel applies</h2><div class="card-sub">To servers started through it. Only the sandbox depends on this computer</div></div>
         </div>
         <div class="layers" id="layers-box"></div>
       </div>
@@ -676,17 +676,17 @@ function renderOverview(){
 
   const sb = d.sandbox;
   const layers = [
-    ["Layer 1", "Startup Pinning", "ok", "Argv, files, lockfiles, env names & tool schemas"],
-    ["Layer 2", "Egress Proxy", "ok", "Scoped loopback proxy + ephemeral CA"],
-    ["Layer 3", "5 Invariants", "ok", "BCC subset, secret leaks, host list, SQL RO"],
-    ["Layer 4", "OS Sandbox", sb.available ? "ok" : "warn", `${sb.backend} (${sb.net_isolation})`],
-    ["Layer 5", "Flight Recorder", "ok", "Redacted JSONL + Ed25519 manifests"],
+    ["Approval", "Startup Pinning", "ok", "Argv, files, lockfiles, env names & tool schemas"],
+    ["Network", "Egress Proxy", "ok", "Scoped loopback proxy + ephemeral CA"],
+    ["Rules", "Request Rules", "ok", "Hidden recipients, secret leaks, host list, SQL patterns"],
+    ["Sandbox", "OS Sandbox", sb.available ? "ok" : "warn", `${sb.backend} (${sb.net_isolation})`],
+    ["Log", "Flight Recorder", "ok", "Local log with values removed"],
   ];
   document.getElementById("layers-box").innerHTML = layers.map(([num,name,tone,desc]) => `
     <div class="layer">
       <div style="display:flex;justify-content:space-between;align-items:center">
         <span class="layer-num">${num}</span>
-        <span class="pill ${tone}">${tone==='ok'?'ACTIVE':'WARN-ONLY'}</span>
+        <span class="pill ${tone}">${num!=='Sandbox'?'BUILT IN':tone==='ok'?'READY':'NONE'}</span>
       </div>
       <div class="layer-name">${esc(name)}</div>
       <div class="layer-desc">${esc(desc)}</div>

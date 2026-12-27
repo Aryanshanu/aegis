@@ -1,9 +1,9 @@
-"""Phase 2A: Credential Brokering — MCP servers never see real API keys or OAuth tokens.
+"""Credential brokering: MCP servers never see real API keys or OAuth tokens.
 
 At launch, Sentinel captures real secret values in memory, replaces each configured
 env var with an opaque per-session placeholder (`__SENTINEL_BROKER_<hex>__`), and
 injects the real secret ONLY inside the egress proxy when:
-  1. All Layer 3 invariants pass, AND
+  1. All rules in invariants.py pass, AND
   2. The destination host matches the rule's allowlisted host pattern, AND
   3. The placeholder appears in the designated auth header.
 

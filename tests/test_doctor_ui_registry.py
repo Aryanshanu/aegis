@@ -1,4 +1,4 @@
-"""Tests for v1.0 ecosystem features: doctor, approval UI, registry HTTP server/pull, and Linux netns bridge."""
+"""Tests for doctor, the dashboard, the profile registry and the Linux network bridge."""
 
 from __future__ import annotations
 

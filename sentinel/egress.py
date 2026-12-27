@@ -1,11 +1,11 @@
-"""Layer 2: Scoped local egress proxy with ephemeral per-child CA (Week 2-3).
+"""Scoped local egress proxy with ephemeral per-child CA.
 
 Forces a wrapped child process's cooperative HTTP/HTTPS traffic through a loopback
-proxy (127.0.0.1:<ephemeral>) so Layer 3 invariants can inspect full outbound
+proxy (127.0.0.1:<ephemeral>) so the rules in invariants.py can inspect full outbound
 request bodies before a single byte leaves the machine.
 
-NOTE (honest boundary): proxy env vars are cooperative until Week 4-6's OS
-sandbox blocks direct non-loopback sockets from the child process.
+Limit: a server can ignore the proxy variables. Only the sandbox (sandbox.py) stops it
+from connecting directly, and Windows has none.
 """
 
 from __future__ import annotations

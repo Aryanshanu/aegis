@@ -1,4 +1,4 @@
-"""End-to-end tests for Week 2-3: Scoped Egress Proxy (Layer 2) & Invariants (Layer 3)."""
+"""End-to-end tests for the egress proxy and the rules on outgoing requests."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Capability manifest schema, loader, validation, and built-in presets (Week 4-6)."""
+"""Capability manifest schema, loader, validation, and built-in presets."""
 
 from __future__ import annotations
 

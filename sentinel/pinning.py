@@ -1,4 +1,4 @@
-"""Layer 1: Startup integrity pinning and tool-schema drift verification."""
+"""Startup integrity pinning and tool-schema drift verification."""
 
 from __future__ import annotations
 

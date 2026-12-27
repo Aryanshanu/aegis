@@ -1,4 +1,4 @@
-// MCP Sentinel — single static Go binary (Phase 2D).
+// MCP Sentinel — single static Go binary.
 // Zero external dependencies (Go stdlib only).
 // Implements: startup integrity pinning, redacted JSONL flight recorder,
 // ECDSA P-256 ephemeral-CA egress proxy, Postmark/SendGrid recipient-subset
