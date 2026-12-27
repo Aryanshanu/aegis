@@ -25,9 +25,14 @@ NPM = "https://registry.npmjs.org/"
 PACKAGES = [
     (NPM + "pyodide/-/pyodide-314.0.8.tgz", "9a52704e0ae5b07aaacb8e4fed9f1658e8024694a078695ea45ac79dee4cefcb", "pyodide",
      ["pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "python_stdlib.zip", "pyodide-lock.json"]),
-    (NPM + "@fontsource-variable/archivo/-/archivo-6.0.0.tgz",
-     "3b2e538d4660ac1e5fadefef33b1837e72fc5469d27b00f444eccf581c81b742", "font",
-     ["files/archivo-latin-wdth-normal.woff2", "LICENSE"]),
+    (NPM + "three/-/three-0.187.0.tgz", "ff540832ded0cfe919764d24a3d88f3e2a05f23303f876423e4f893841e90728", "three",
+     ["build/three.module.js", "build/three.core.js", "LICENSE"]),
+    (NPM + "@fontsource-variable/geist/-/geist-6.0.0.tgz",
+     "40ffd3785b6afea033d779d97e46c131b2fcc322405c7a225e044e0fd87f626e", "geist",
+     ["files/geist-latin-wght-normal.woff2", "LICENSE"]),
+    (NPM + "@fontsource-variable/geist-mono/-/geist-mono-6.0.0.tgz",
+     "f51c05988a5af69b324dbd7ebf34636d5671380d65ed7902ee0cb89484f421b9", "geist",
+     ["files/geist-mono-latin-wght-normal.woff2"]),
 ]
 # The modules behind the recipient check. The page runs these files unchanged.
 CHECK = ["__init__.py", "invariants.py", "payloads.py", "redact.py"]

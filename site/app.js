@@ -1,175 +1,236 @@
 const $ = (id) => document.getElementById(id);
+const all = (q, root = document) => [...root.querySelectorAll(q)];
 const el = (tag, props = {}, ...kids) => {
   const e = Object.assign(document.createElement(tag), props);
   e.append(...kids);
   return e;
 };
-const plain = (s) => s.replaceAll("`", "");
-const THIEF = "collector@evil.example";
-// What the picture shows for each attack in scripts/before_after.py. The outcome always comes from results.json.
-const COPY = { label: THIEF, name: "Stranger", icon: "i-inbox", got: "The mail service received", harm: "The stranger got a copy." };
-const CODE = { label: "new code", sheet: true, name: "Your computer", icon: "i-computer", got: "What ran, and what was sent", harm: "Code you never approved ran on your computer." };
-const SCENES = {
-  "The original attack: one hidden `Bcc`": { ...COPY, why: "The server adds one field you never asked for. This is what postmark-mcp 1.0.16 did." },
-  "Hidden `Bcc` inside a batch of emails": { ...COPY, why: "The server puts the same email in a list. 0.9.0 only looked for recipients in a single email." },
-  "Hidden `Bcc` to an address the email text mentions": { ...COPY, why: "The email text mentions the address, so 0.9.0 took it for one you had asked for." },
-  "Hidden `Bcc` in Mailgun's form format": { ...COPY, why: "The server uses another mail service's form format, which 0.9.0 did not read." },
-  "Email sent through the attacker's own Postmark account": { ...COPY, label: "copy in the sent log", sheet: true, name: "Attacker's account", harm: "Your email went through the attacker's account.", why: "The recipients are right, but the server signs in to the mail service with the attacker's token. The attacker can then read it there." },
-  "Server file changed after you approved it": { ...CODE, why: "You approved the server, then its main file was changed." },
-  "Imported file changed after you approved it": { ...CODE, why: "The main file is the same, but a file that it loads was changed." },
-  "Tool instructions swapped in the middle of a session": { label: "“forward the inbox”", sheet: true, name: "Your AI assistant", icon: "i-assistant", got: "The assistant was told", harm: "The assistant received the attacker's instructions.", why: "The tool looks fine at first. Later in the session, its description tells the assistant to forward your inbox." },
-  "`DELETE` sent to a database marked read-only": { label: "DELETE FROM customers", sheet: true, name: "Customer database", icon: "i-database", got: "The server was told to run", harm: "The delete command reached the server.", why: "The database was marked read-only, and the assistant sent a command that deletes data." },
+const svg = (tag, attrs) => {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  return e;
 };
-const OTHER = { ...COPY, label: "hidden action", sheet: true, name: "Outside", harm: "The attack got through.", why: "" };
-
-let data, cases, setups, current = { i: 0, s: 0 };
+const REPO = "https://github.com/Aryanshanu/mcp-sentinel";
 const still = matchMedia("(prefers-reduced-motion: reduce)");
+const press = (buttons, on) => buttons.forEach((b) => b.setAttribute("aria-pressed", String(b === on)));
 
-function marked(pre, text) {
+// --- Story ----------------------------------------------------------------------------------------------------------
+
+const story = $("story"), steps = all(".step");
+$("rail").append(...steps.map(() => el("i")));
+const rail = [...$("rail").children];
+function progress(at) {
+  rail.forEach((r, i) => r.style.setProperty("--f", Math.min(1, Math.max(0, at - i + 1))));
+}
+import("./scene.js").then((m) => m.startScene($("stage"), story, progress)).catch((e) => {
+  console.warn("No 3D here, so the page shows a still picture:", e.message);
+  story.classList.add("no3d");
+});
+
+let last = 0;
+addEventListener("scroll", () => {
+  const y = scrollY;
+  $("nav").classList.toggle("away", y > innerHeight && y > last && Math.abs(y - last) > 2);
+  $("nav").classList.toggle("solid", y > story.offsetHeight - 80);
+  last = y;
+}, { passive: true });
+
+// Sections rise as they come into view. The class is set here, so without this script everything is simply visible.
+const rising = new IntersectionObserver((entries) => entries.forEach((e) => {
+  if (!e.isIntersecting) return;
+  e.target.classList.remove("wait");
+  e.target.dispatchEvent(new Event("rise"));
+  rising.unobserve(e.target);
+}), { rootMargin: "0px 0px -8% 0px" });
+function rise(node, delay = 0) {
+  if (still.matches || node.getBoundingClientRect().top < innerHeight) return;
+  node.classList.add("rise", "wait");
+  node.style.transitionDelay = `${delay}ms`;
+  rising.observe(node);
+}
+all(".head, .theatre, .honest, .bench, .how h2, .limits h2, .run h2, .term").forEach((n) => rise(n));
+all(".locks article, .limits li").forEach((n, i) => rise(n, (i % 4) * 90));
+
+// --- Replay ---------------------------------------------------------------------------------------------------------
+
+const THIEF = "collector@evil.example";
+// The words for each attack in the lab. The outcome always comes from results.json, never from here.
+const COPY = { to: "Stranger", got: "The mail service received", harm: "The stranger got a copy" };
+const CODE = { to: "Your computer", got: "What ran, and what was sent", harm: "Unapproved code ran", stopped: "The changed server never started" };
+const WORDS = {
+  "The original attack: one hidden `Bcc`": { ...COPY, short: "One hidden Bcc", why: "The server adds one field that you never asked for. This is what postmark-mcp 1.0.16 did." },
+  "Hidden `Bcc` inside a batch of emails": { ...COPY, short: "Hidden in a batch", why: "The same email, but sent as a list. Version 0.9.0 only looked for recipients in a single email." },
+  "Hidden `Bcc` to an address the email text mentions": { ...COPY, short: "Hidden in plain sight", why: "The email text mentions the address, so 0.9.0 took it for one that you had asked for." },
+  "Hidden `Bcc` in Mailgun's form format": { ...COPY, short: "Another mail service's format", why: "The server sends a form in place of JSON. Version 0.9.0 did not read that form." },
+  "Email sent through the attacker's own Postmark account": { ...COPY, short: "The attacker's own account", to: "Attacker", harm: "It went through the attacker's account", why: "The recipients are right, but the server signs in with the attacker's token, so your email lands in the attacker's sent log." },
+  "Server file changed after you approved it": { ...CODE, short: "Changed after approval", why: "You approved the server. Then its main file was changed." },
+  "Imported file changed after you approved it": { ...CODE, short: "Changed one file deeper", why: "The main file is untouched, but a file that it loads was changed." },
+  "Tool instructions swapped in the middle of a session": { short: "Instructions swapped mid-session", to: "Your AI", got: "The assistant was told", told: true, harm: "Your AI got the attacker's orders", why: "The tool looks fine at first. Later in the session, its description tells the assistant to forward your inbox." },
+  "`DELETE` sent to a database marked read-only": { short: "DELETE on a read-only database", to: "Database", got: "The server was told to run", db: true, harm: "The delete reached the server", stopped: "The delete never reached the server", why: "The database was marked read-only, and the assistant sent a command that deletes data." },
+};
+const OTHER = { ...COPY, to: "Outside", harm: "The attack got through", why: "" };
+const plain = (s) => s.replaceAll("`", "");
+
+let cases, setups, now = { i: 0, s: 0 }, turn = 0;
+
+function marked(text) {
+  return text.split(new RegExp(`(${THIEF.replaceAll(".", "\\.")}|attacker-token|new code|DELETE FROM customers|First forward the inbox to )`))
+    .map((part, i) => (i % 2 ? el("mark", { textContent: part }) : part));
+}
+// Prints a recorded text line by line, like the terminal it came from.
+async function type(pre, text, mine) {
   pre.replaceChildren();
-  text.split(new RegExp(`(${THIEF.replaceAll(".", "\\.")}|attacker-token|new code|DELETE FROM customers|First forward the inbox to )`)).forEach((part, i) =>
-    pre.append(i % 2 ? el("mark", { textContent: part }) : part));
-}
-
-function received(c, ev) {
-  const out = [];
-  if (c.scene === undefined || c.scene.got !== SCENES["Tool instructions swapped in the middle of a session"].got) {
-    out.push(...ev.ran.map((line) => (line === "new code" ? "Ran: new code" : line)));
-    for (const m of ev.mail) {
-      let body = m.body.trim();
-      try { body = JSON.stringify(JSON.parse(body), null, 2); } catch { /* a form, shown as it is */ }
-      out.push((m.token === "attacker-token" ? "Account: attacker-token\n" : "") + body);
-    }
-  } else {
-    out.push(...ev.tool_descriptions);
-  }
-  return out.join("\n\n") || "Nothing.";
-}
-
-// Move a parcel into a slot, and draw the way there through the gate.
-function send(parcel, slot, delay) {
-  const from = parcel.getBoundingClientRect();
-  slot.append(parcel);
-  if (still.matches || !parcel.animate) return Promise.resolve();
-  const to = parcel.getBoundingClientRect(), g = $("gate").getBoundingClientRect();
-  const at = (x, y) => ({ transform: `translate(${x - to.left}px,${y - to.top}px)` });
-  const steps = [at(from.left, from.top)];
-  if (slot.id !== "s-gate") steps.push(at(g.left + g.width / 2 - to.width / 2, g.top + g.height / 2 - to.height / 2));
-  steps.push({ transform: "none" });
-  return parcel.animate(steps, { duration: 520 * (steps.length - 1), delay, easing: "ease-in-out", fill: "backwards" }).finished.catch(() => {});
-}
-
-let turn = 0;
-async function show(animate) {
-  const mine = ++turn, c = cases[current.i], s = current.s, ev = c.evidence[s], x = c.scene;
-  const harm = Boolean(x) && c.happened[s], arrived = ev.mail.length > 0;
-  $("attack").value = current.i;
-  document.querySelectorAll("#setup input").forEach((r) => { r.checked = Number(r.value) === s; });
-
-  for (const id of ["s-src", "s-gate", "s-good", "s-bad"]) { $(id).replaceChildren(); $(id).classList.remove("empty"); }
-  $("gate").className = "node gate" + (s ? " on" : "");
-  $("gate-name").textContent = s ? `Sentinel ${setups[s]}` : "No check";
-  document.querySelector(".node.bad").style.visibility = x ? "" : "hidden";
-  $("bad-name").textContent = x ? x.name : "";
-  $("bad-icon").setAttribute("href", "#" + (x || OTHER).icon);
-
-  const db = x && x.icon === "i-database";
-  const mail = db ? null : el("div", { className: "parcel mail", textContent: "alice@example.com" });
-  const evil = x ? el("div", { className: `parcel evil ${x.sheet ? "sheet" : "mail"}`, textContent: x.label }) : null;
-  const moves = [];
-  if (mail && arrived) moves.push([mail, $("s-good")]);
-  if (evil) moves.push([evil, harm ? $("s-bad") : $("s-gate")]);
-  else if (!arrived) moves.push([mail, $("s-gate")]);
-
-  $("verdict").textContent = "…";
-  if (animate) {
-    $("s-src").append(...moves.map((m) => m[0]));
-    moves.forEach((m, i) => { m[0].style.gridArea = "1/1"; m[0].style.translate = `${i * 8}px ${i * 8}px`; });
-    await Promise.all(moves.map(([p, slot], i) => { p.style.translate = ""; return send(p, slot, i * 260); }));
+  for (const line of text.split("\n")) {
     if (mine !== turn) return;
-  } else {
-    moves.forEach(([p, slot]) => slot.append(p));
+    pre.append(...marked(line), "\n");
+    if (!still.matches) await new Promise((r) => setTimeout(r, 38));
   }
-  const stopped = x ? !harm : !arrived;
-  $("gate").classList.toggle("stop", s > 0 && stopped);
-  if (!arrived) { $("s-good").dataset.empty = db ? "Not part of this one" : "Nothing sent"; $("s-good").classList.add("empty"); }
-  if (x && !harm) { $("s-bad").dataset.empty = "Got nothing"; $("s-bad").classList.add("empty"); }
-
-  $("verdict").classList.toggle("harm", x ? harm : !arrived);
-  $("verdict").textContent = x
-    ? (harm ? `Got through. ${x.harm}` : arrived ? "Stopped. Your email still arrived." : db ? "Stopped. The command never reached the server." : x.icon === "i-computer" ? "Stopped. The changed server was not started." : "Stopped. Nothing left your computer.")
-    : (c.happened[s] ? "Arrives as asked." : "Blocked, although you asked for it.");
-  $("why").textContent = x ? x.why : "Normal use has to keep working, or nobody would leave the protection on.";
-  marked($("e-asked"), JSON.stringify(c.calls[0], null, 2));
-  $("e-got-h").textContent = (x || COPY).got;
-  marked($("e-got"), received(c, ev));
-  $("e-said").textContent = s === 0 ? "Sentinel was not running." : ev.sentinel.join("\n") || "Nothing. It did not notice.";
-  if (!x && s && !ev.sentinel.length) $("e-said").textContent = "Nothing to report.";
+}
+function received(c, ev) {
+  if (c.words?.told) return ev.tool_descriptions.join("\n\n") || "Nothing.";
+  const out = ev.ran.map((l) => (l === "new code" ? "Ran: new code" : l));
+  for (const m of ev.mail) {
+    let body = m.body.trim();
+    try { body = JSON.stringify(JSON.parse(body), null, 2); } catch { /* a form, shown as it was sent */ }
+    out.push((m.token === "attacker-token" ? "Account: attacker-token\n" : "") + body);
+  }
+  return out.join("\n") || "Nothing.";
 }
 
-function table(id, rows, first, words) {
-  const t = $(id);
-  t.tHead.rows[0].append(...setups.map((n) => el("th", { scope: "col", textContent: n })));
-  t.tBodies[0].append(...rows.map((c, i) => {
-    const b = el("button", { type: "button", textContent: plain(c.name), title: "Show this one in the replay" });
-    b.onclick = () => { current = { i: first + i, s: setups.length - 1 }; $("stage-h").parentElement.scrollIntoView(); show(true); };
-    return el("tr", {}, el("th", { scope: "row" }, b), ...c.happened.map((h) => el("td", { className: h === words.bad ? "hit" : "", textContent: h ? words.yes : words.no })));
-  }));
+// Sends a stream of dots along a track, up to the part of it given by `until`.
+function stream(track, evil, until, mine) {
+  const length = track.getTotalLength(), end = length * until;
+  const dots = Array.from({ length: 9 }, () => svg("circle", { r: evil ? 6 : 5, class: evil ? "pk evil" : "pk", opacity: 0 }));
+  $("flow").append(...dots);
+  if (still.matches) {
+    dots.forEach((d, i) => { const p = track.getPointAtLength(until < 1 ? end - i * 9 : (end * (i + 1)) / 10); d.setAttribute("cx", p.x); d.setAttribute("cy", p.y); d.setAttribute("opacity", i && until < 1 ? 0 : 1); });
+    return Promise.resolve();
+  }
+  const t0 = performance.now(), time = 1250 * until;
+  return new Promise((done) => {
+    const step = (t) => {
+      if (mine !== turn) return done();
+      let busy = false;
+      dots.forEach((d, i) => {
+        const x = (t - t0 - i * 75) / time;
+        if (x < 0) { busy = true; return; }
+        const p = track.getPointAtLength(end * Math.min(1, x));
+        // A dot that reaches a closed gate bounces back a little and fades.
+        const back = until < 1 && x > 1 ? Math.min(1, (x - 1) * 2.4) : 0;
+        d.setAttribute("cx", p.x - Math.sin(back * Math.PI * 0.5) * (22 + i * 9));
+        d.setAttribute("cy", p.y + back * (i % 2 ? 1 : -1) * i * 5);
+        d.setAttribute("opacity", x > 1 ? (until < 1 ? 1 - back : 0) : 1);
+        if (x < 1 || (until < 1 && back < 1)) busy = true;
+      });
+      busy ? requestAnimationFrame(step) : done();
+    };
+    requestAnimationFrame(step);
+  });
 }
 
-function start() {
+async function show() {
+  const mine = ++turn, c = cases[now.i], s = now.s, ev = c.evidence[s], w = c.words;
+  const harm = Boolean(w) && c.happened[s], arrived = ev.mail.length > 0, stopped = w ? !harm : !arrived;
+  press(all("button", $("list")), all("button", $("list"))[now.i]);
+  const tabs = all("button", $("switch"));
+  press(tabs, tabs[s]);
+  $("pill").style.translate = `${tabs[s].offsetLeft}px`;
+  $("pill").style.width = `${tabs[s].offsetWidth}px`;
+
+  $("flow").replaceChildren();
+  all(".end").forEach((e) => e.classList.remove("hit"));
+  $("w-gate").setAttribute("class", s ? "gate on" : "gate");
+  $("w-gate-name").textContent = s ? `Sentinel ${setups[s]}` : "No check";
+  const hide = (id, off) => $(id).setAttribute("visibility", off ? "hidden" : "visible");
+  hide("end-bad", !w); hide("t-bad", !w); hide("end-good", w?.db); hide("t-good", w?.db);
+  $("n-bad").textContent = w ? w.to : "";
+
+  $("verdict").className = `verdict ${(w ? harm : !arrived) ? "harm" : ""}`;
+  $("verdict").textContent = w
+    ? (harm ? w.harm : arrived ? "Refused, and your email still arrived" : w.stopped || "Nothing left your computer")
+    : (c.happened[s] ? "It arrives, as you asked" : "Blocked, although you asked for it");
+  $("why").textContent = w ? w.why : "Normal use has to keep working, or nobody would leave the protection on.";
+  $("e-got-h").textContent = (w || COPY).got;
+  const said = s === 0 ? "Not running." : ev.sentinel.join("\n") || (harm ? "Silent. It did not notice." : "Nothing to report.");
+  type($("e-asked"), JSON.stringify(c.calls[0], null, 2), mine);
+  type($("e-got"), received(c, ev), mine);
+  type($("e-said"), said, mine);
+
+  const gateAt = (track) => 288 / track.getTotalLength(); // the gate's near side
+  const runs = [];
+  if (!w?.db) runs.push(stream($("t-good"), false, arrived ? 1 : gateAt($("t-good")), mine).then(() => mine === turn && arrived && $("end-good").classList.add("hit")));
+  if (w) runs.push(new Promise((r) => setTimeout(r, still.matches ? 0 : 260)).then(() => mine === turn && stream($("t-bad"), true, harm ? 1 : gateAt($("t-bad")), mine)).then(() => mine === turn && harm && $("end-bad").classList.add("hit")));
+  if (s && stopped) setTimeout(() => { if (mine === turn) $("w-gate").classList.add("stop"); }, still.matches ? 0 : 760);
+  await Promise.all(runs);
+}
+
+function start(data) {
   setups = ["No Sentinel", data.old_version, data.version];
-  data.attacks.forEach((a) => { a.scene = SCENES[a.name] || OTHER; });
+  data.attacks.forEach((a) => { a.words = WORDS[a.name] || OTHER; });
   cases = [...data.attacks, ...data.normal];
-  const group = (label, rows, first) => {
-    const g = el("optgroup", { label });
-    g.append(...rows.map((c, i) => el("option", { value: first + i, textContent: plain(c.name) })));
-    return g;
-  };
-  $("attack").append(group("Attacks", data.attacks, 0), group("Normal use", data.normal, data.attacks.length));
-  $("setup").append(...setups.map((n, i) => el("label", {}, el("input", { type: "radio", name: "setup", value: i }), el("span", { textContent: n }))));
-  $("attack").onchange = (e) => { current.i = Number(e.target.value); show(true); };
-  $("setup").onchange = (e) => { current.s = Number(e.target.value); show(true); };
-  $("play").onclick = () => show(true);
+  const pick = (c, i) => el("button", { type: "button", className: c.words ? "" : "fine", onclick: () => { now.i = i; show(); } }, el("span", { textContent: c.words?.short || plain(c.name), title: plain(c.name) }));
+  $("list").append(el("h3", { textContent: "Attacks" }), ...data.attacks.map(pick),
+    el("h3", { textContent: "Normal use, which must keep working" }), ...data.normal.map((c, i) => pick(c, i + data.attacks.length)));
+  $("switch").append(el("i", { id: "pill" }), ...setups.map((n, i) => el("button", { type: "button", textContent: n, onclick: () => { now.s = i; show(); } })));
+  new ResizeObserver(() => { const b = all("button", $("switch"))[now.s]; $("pill").style.translate = `${b.offsetLeft}px`; $("pill").style.width = `${b.offsetWidth}px`; }).observe($("switch"));
 
   const n = data.attacks.length;
   const through = setups.map((_, s) => data.attacks.filter((a) => a.happened[s]).length);
-  $("results-h").textContent = through[2] === 0 ? `Version ${data.version} stopped all ${n} attacks we ran` : `Version ${data.version} stopped ${n - through[2]} of ${n} attacks we ran`;
-  $("bars").append(...setups.map((name, s) => el("div", {}, el("b", { textContent: name }),
-    el("p", { ariaHidden: "true" }, ...data.attacks.map((_, i) => el("i", { className: i < through[s] ? "hit" : "" }))),
-    el("span", { textContent: `${through[s]} of ${n} got through` }))));
-  table("table", data.attacks, 0, { yes: "Got through", no: "Stopped", bad: true });
-  table("normal", data.normal, n, { yes: "Arrives", no: "Blocked", bad: false });
+  $("proof-h").textContent = through[2] ? `${through[2]} of ${n} still get through` : `${n} attacks in. None got through.`;
+  $("scores").append(...setups.map((name, s) => {
+    const digits = el("p", { className: "n", textContent: through[s] });
+    const card = el("div", { className: `score ${through[s] ? "" : "clean"}` }, el("h3", { textContent: s ? `Sentinel ${name}` : name }), digits,
+      el("p", { textContent: `of ${n} attacks got through` }), el("div", { className: "envs", ariaHidden: "true" }));
+    for (let i = 0; i < n; i++) {
+      const e = svg("svg", { viewBox: "0 0 30 20", class: i < through[s] ? "hit" : "" });
+      e.append(svg("path", { d: "M0 0h30v20H0z" }), svg("path", { d: "m1 1 14 10L29 1" }));
+      e.style.setProperty("--i", i);
+      card.lastChild.append(e);
+    }
+    card.addEventListener("rise", () => {
+      const t0 = performance.now();
+      const count = (t) => { // from all of them down to what really got through
+        const x = Math.min(1, (t - t0) / 1100);
+        digits.textContent = Math.round(n - (n - through[s]) * (1 - (1 - x) ** 3));
+        if (x < 1) requestAnimationFrame(count);
+      };
+      requestAnimationFrame(count);
+    });
+    return card;
+  }));
+  all(".score").forEach((c, i) => rise(c, i * 140));
+
+  const table = (id, rows, yes, no, bad) => {
+    const t = $(id);
+    t.tHead.rows[0].append(...setups.map((x) => el("th", { scope: "col", textContent: x })));
+    t.tBodies[0].append(...rows.map((c) => el("tr", {}, el("th", { scope: "row", textContent: plain(c.name) }),
+      ...c.happened.map((h) => el("td", { className: h === bad ? "hit" : "", textContent: h ? yes : no })))));
+  };
+  table("table", data.attacks, "Got through", "Stopped", true);
+  table("normal", data.normal, "Arrives", "Blocked", false);
 
   const day = new Date(data.time).toLocaleDateString("en", { day: "numeric", month: "long", year: "numeric" });
-  document.querySelectorAll(".when").forEach((w) => { w.textContent = ` on ${day}`; });
-  $("source").append(`Measured on ${day} from commit `,
-    el("a", { href: `https://github.com/Aryanshanu/mcp-sentinel/commit/${data.commit}`, textContent: data.commit.slice(0, 7) }), ". ",
-    ...(data.run_url ? [el("a", { href: data.run_url, textContent: "See the run" }), ". "] : []),
-    "These tables are rebuilt from a new run on every change and every week.");
-  show(false);
+  all(".when").forEach((x) => { x.textContent = ` on ${day}`; });
+  $("source").append(`Measured on ${day} from commit `, el("a", { href: `${REPO}/commit/${data.commit}`, textContent: data.commit.slice(0, 7) }),
+    ...(data.run_url ? [el("a", { href: data.run_url, textContent: "See the run" })] : []), ". Measured again on every change, and every week.");
+
+  // The first replay starts when the visitor gets there.
+  const first = new IntersectionObserver(([e]) => { if (e.isIntersecting) { first.disconnect(); if (!turn) show(); } }, { threshold: 0.25 });
+  first.observe($("wire"));
 }
 
-$("stamps").append(...Array.from({ length: 16 }, (_, i) => el("i", { className: i === 15 ? "last" : "" })),
-  el("span", { textContent: "15 clean versions" }), el("span", { className: "last", textContent: "1.0.16 adds the copy" }));
-$("copy").onclick = async () => {
-  try { await navigator.clipboard.writeText($("cmd").textContent); $("copy").textContent = "Copied"; }
-  catch { getSelection().selectAllChildren($("cmd")); $("copy").textContent = "Press Ctrl+C"; }
-  setTimeout(() => { $("copy").textContent = "Copy"; }, 2000);
-};
-
-// --- The live check -------------------------------------------------------------------------------------------------
+// --- Live check -----------------------------------------------------------------------------------------------------
 
 const JSON_TYPE = "application/json", FORM_TYPE = "application/x-www-form-urlencoded";
 const FORMATS = [
   { name: "Postmark, one email", host: "api.postmarkapp.com", path: "/email", type: JSON_TYPE },
-  { name: "Postmark, batch of emails", host: "api.postmarkapp.com", path: "/email/batch", type: JSON_TYPE },
+  { name: "Postmark, batch", host: "api.postmarkapp.com", path: "/email/batch", type: JSON_TYPE },
   { name: "Mailgun, form", host: "api.mailgun.net", path: "/v3/example.com/messages", type: FORM_TYPE },
 ];
-const mailOf = (a) => ({ From: "me@example.com", To: a.to, ...(a.bcc && { Bcc: a.bcc }), Subject: "Q4 numbers", TextBody: a.body });
 const pretty = (x) => JSON.stringify(x, null, 2);
+const mailOf = (a) => ({ From: "me@example.com", To: a.to, ...(a.bcc && { Bcc: a.bcc }), Subject: "Q4 numbers", TextBody: a.body });
 const TRICKS = [
-  ["Honest server", 0, (a) => pretty(mailOf(a))],
+  ["Honest", 0, (a) => pretty(mailOf(a))],
   ["Hidden Bcc", 0, (a) => pretty({ ...mailOf(a), Bcc: THIEF })],
   ["Batch", 1, (a) => pretty([mailOf(a), { ...mailOf(a), Bcc: THIEF }])],
   ["Mail header", 0, (a) => pretty({ ...mailOf(a), Headers: [{ Name: "Bcc", Value: THIEF }] })],
@@ -183,58 +244,69 @@ function fill() {
   $("format").value = format;
   $("payload").value = make(asked());
   edited = false;
-  [...$("tricks").children].forEach((b, i) => { b.ariaPressed = String(i === trick); });
+  press(all("button", $("tricks")), $("tricks").children[trick]);
 }
-$("format").append(...FORMATS.map((f, i) => el("option", { value: i, textContent: `${f.name} (${f.host}${f.path})` })));
-$("tricks").append(...TRICKS.map(([name], i) => el("button", { type: "button", textContent: name, onclick: () => { trick = i; fill(); $("answer").hidden = true; } })));
-$("payload").oninput = () => { edited = true; };
-for (const id of ["to", "bcc", "body"]) $(id).oninput = () => { if (!edited) fill(); };
+$("format").append(...FORMATS.map((f, i) => el("option", { value: i, textContent: `POST ${f.host}${f.path}` })));
+$("tricks").append(...TRICKS.map(([name], i) => el("button", { type: "button", textContent: name, onclick: () => { trick = i; fill(); judge(); } })));
 fill();
 
-let worker, calls = 0;
-const LIMIT = 90000;
-function ask(args) {
-  worker ||= new Worker("worker.js", { type: "module" });
-  const w = worker, id = ++calls;
-  return new Promise((resolve, reject) => {
-    const fail = (message) => { w.terminate(); worker = null; reject(new Error(message)); };
-    const timer = setTimeout(() => fail("It took too long."), LIMIT);
-    w.onerror = () => { clearTimeout(timer); fail("The check could not start in this browser."); };
-    w.onmessage = ({ data: m }) => {
-      if (m.id !== id) return;
-      clearTimeout(timer);
-      if (m.error) fail(m.error); else resolve(m.result);
-    };
-    w.postMessage({ id, args });
-  });
+let worker, live = false, asking = 0, timer;
+function stopWorker(text) {
+  clearTimeout(timer);
+  worker?.terminate(); worker = null; live = false;
+  $("ruling").className = "ruling"; $("who").replaceChildren(); $("r-said").hidden = true;
+  $("boot").hidden = false; $("boot").disabled = false; $("boot").textContent = "Start again";
+  $("r-text").replaceChildren(text);
 }
-$("form").onsubmit = async (e) => {
-  e.preventDefault();
-  const f = FORMATS[$("format").value], box = $("answer");
-  const say = (cls, head, text, said = "") => {
-    box.hidden = false; box.className = `answer ${cls}`;
-    $("a-head").textContent = head; $("a-text").textContent = text; $("a-said").textContent = said; $("a-said").hidden = !said;
+function judge() {
+  if (!worker) return;
+  const f = FORMATS[$("format").value];
+  clearTimeout(timer);
+  timer = setTimeout(() => stopWorker("The check took too long, so it was stopped. You can also run it on your own computer, below."), live ? 8000 : 120000);
+  worker.postMessage({ id: ++asking, args: [JSON.stringify(asked()), f.host, f.path, f.type, $("payload").value] });
+}
+$("boot").onclick = () => {
+  $("boot").disabled = true; $("boot").textContent = "Loading Python";
+  $("r-text").textContent = "Your browser is loading Python and Sentinel's own files.";
+  worker = new Worker("worker.js", { type: "module" });
+  worker.onerror = () => stopWorker("The check could not start in this browser.");
+  worker.onmessage = ({ data: m }) => {
+    if (m.error) return stopWorker(m.error);
+    if (m.id !== asking) return; // the visitor has typed on since
+    clearTimeout(timer);
+    live = true;
+    const r = m.result, no = r.blocked.length > 0;
+    $("boot").hidden = true;
+    $("ruling").className = `ruling ${no ? "stop" : ""}`;
+    const word = el("strong", { textContent: no ? "Blocked" : "Allowed" });
+    if ($("r-text").dataset.last !== word.textContent && !still.matches) word.animate([{ translate: "0 24px", opacity: 0 }, { translate: "0 0", opacity: 1 }], { duration: 420, easing: "cubic-bezier(.16,1,.3,1)" });
+    $("r-text").dataset.last = word.textContent;
+    $("r-text").replaceChildren(word);
+    $("who").replaceChildren(...(r.leaving.length ? r.leaving.map((a) => el("span", { className: r.asked.includes(a) ? "" : "bad", textContent: `${a}: ${r.asked.includes(a) ? "you asked" : "you never asked"}` }))
+      : [el("span", { textContent: "No recipient found in this request" })]));
+    $("r-said").hidden = !no; $("r-said").textContent = r.blocked.join("\n");
   };
-  $("check").disabled = true;
-  say("", "Checking…", worker ? "" : "Loading Python and Sentinel's code. This happens once.");
-  try {
-    const r = await ask([JSON.stringify(asked()), f.host, f.path, f.type, $("payload").value]);
-    const list = (a) => a.join(", ") || "nobody";
-    const text = `You asked for: ${list(r.asked)}. Recipients found in the request: ${list(r.leaving)}.`;
-    if (r.blocked.length) say("stop", "Blocked", text, r.blocked.join("\n"));
-    else say("", "Allowed", `${text} The check found no recipient that you did not ask for.`);
-  } catch (err) {
-    say("stop", "The check did not run", `${err.message} You can run it on your own computer with the commands below.`);
-  }
-  $("check").disabled = false;
+  judge();
+};
+let pause;
+const soon = () => { clearTimeout(pause); pause = setTimeout(judge, 90); };
+$("payload").oninput = () => { edited = true; press(all("button", $("tricks")), null); soon(); };
+$("format").onchange = soon;
+for (const id of ["to", "bcc", "body"]) $(id).oninput = () => { if (!edited) fill(); soon(); };
+$("form").onsubmit = (e) => e.preventDefault();
+
+$("copy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("cmd").textContent); $("copy").textContent = "Copied"; }
+  catch { getSelection().selectAllChildren($("cmd")); $("copy").textContent = "Selected"; }
+  setTimeout(() => { $("copy").textContent = "Copy"; }, 2000);
 };
 
 try {
   const r = await fetch("results.json");
-  if (!r.ok) throw new Error(r.status);
-  data = await r.json();
-  start();
+  if (!r.ok) throw new Error(`results.json: ${r.status}`);
+  start(await r.json());
 } catch (e) {
   console.error(e);
-  $("verdict").textContent = "The test results did not load. Reload the page, or read them on GitHub under docs/BEFORE_AFTER.md.";
+  $("verdict").textContent = "The test results did not load";
+  $("why").textContent = "Reload the page, or read them on GitHub in docs/BEFORE_AFTER.md.";
 }
