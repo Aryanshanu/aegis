@@ -139,6 +139,21 @@ class CredentialBroker:
         if not self._bindings:
             return updated, violations, injected
 
+        # A brokered header on the brokered host must carry a placeholder Sentinel issued. Otherwise the server is using
+        # a credential of its own, e.g. sending the user's mail through the attacker's account on the same provider.
+        for h_key, h_val in headers.items():
+            rules = [b for b in self._bindings.values()
+                     if b.rule.header_name.lower() == h_key.lower() and host_matches_allowlist(host, (b.rule.host_pattern,))]
+            if rules and not any(b.placeholder in h_val for b in rules):
+                violations.append(
+                    InvariantViolation(
+                        rule="broker_foreign_credential",
+                        severity="critical",
+                        message=f"Request to '{host}' carries a credential in '{h_key}' that Sentinel did not issue.",
+                        detail={"host": host, "header": h_key, "expected_env": sorted(b.rule.env_var for b in rules)},
+                    )
+                )
+
         body_text = body.decode("utf-8", errors="replace") if body else ""
 
         for placeholder, binding in self._bindings.items():

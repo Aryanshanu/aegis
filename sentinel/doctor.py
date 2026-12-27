@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+from .launchers import floating_package_issue
 from .manifest import list_builtin_manifests
 from .redact import SENSITIVE_ENV_NAME_RE
 
-FLOATING_TAG_RE = re.compile(r"@(?:latest|next|canary|beta|alpha|main|master)$", re.IGNORECASE)
-EXACT_VERSION_RE = re.compile(r"@\d+\.\d+\.\d+")
 
 MANIFEST_KEYWORDS: tuple[tuple[str, str], ...] = (
     ("postmark", "postmark-mcp"),
@@ -38,21 +36,6 @@ def _is_already_wrapped(command: str, args: Sequence[str]) -> bool:
         if "-m sentinel wrap" in joined or "mcp-sentinel wrap" in joined or "sentinel.cli wrap" in joined:
             return True
     return False
-
-
-def _detect_floating_package(command: str, args: Sequence[str]) -> str | None:
-    cmd_l = Path(command).name.lower()
-    if cmd_l not in {"npx", "npx.cmd", "uvx", "uvx.exe", "pipx", "pnpx", "bunx"}:
-        return None
-    for arg in args:
-        if arg.startswith("-"):
-            continue
-        if FLOATING_TAG_RE.search(arg):
-            return f"Floating package tag '{arg}' silently auto-updates (supply-chain rug-pull risk)."
-        if not EXACT_VERSION_RE.search(arg) and "==" not in arg:
-            return f"Unpinned package '{arg}' resolves to latest release on each run."
-        return None
-    return None
 
 
 def audit_mcp_config(config_data: Mapping[str, Any]) -> dict[str, Any]:
@@ -112,7 +95,7 @@ def audit_mcp_config(config_data: Mapping[str, Any]) -> dict[str, Any]:
         )
         summary["high"] += 1
 
-        float_issue = _detect_floating_package(command, args)
+        float_issue = floating_package_issue([command, *args])
         if float_issue:
             findings.append(
                 {
@@ -120,7 +103,7 @@ def audit_mcp_config(config_data: Mapping[str, Any]) -> dict[str, Any]:
                     "severity": "high",
                     "code": "floating_version",
                     "message": float_issue,
-                    "recommendation": "Pin an exact version (e.g. `postmark-mcp@1.0.15`) and lock it with `mcp-sentinel approve`.",
+                    "recommendation": "Pin an exact version (e.g. `@activecampaign/postmark-mcp@2.1.1`) and lock it with `mcp-sentinel approve`.",
                 }
             )
             summary["high"] += 1

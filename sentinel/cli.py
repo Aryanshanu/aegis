@@ -1,4 +1,4 @@
-"""CLI entry point for MCP Sentinel (Week 1)."""
+"""CLI entry point for MCP Sentinel."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from typing import Sequence
 from . import __version__
 from .broker import parse_broker_spec
 from .doctor import audit_mcp_config_file, format_doctor_report
+from .launchers import floating_package_issue
 from .manifest import (
     ManifestError,
     build_starter_manifest,
@@ -65,9 +66,25 @@ def _derive_server_name(explicit: str | None, command: Sequence[str]) -> str:
     return Path(command[0]).stem or "server"
 
 
+def _refuse_floating_package(args: argparse.Namespace, command: Sequence[str]) -> bool:
+    """A pin on `npx some-pkg` pins the words, not the code: the next publish runs under the same approval."""
+    issue = floating_package_issue(command)
+    if issue is None:
+        return False
+    if args.allow_floating:
+        _err(f"WARNING: {issue} Allowed by --allow-floating; pinning does not protect this server against a bad update.")
+        return False
+    _err(f"REFUSED: {issue}")
+    _err("Use an exact version (name@1.2.3), or better, install it to a folder and run its entry file so the code is hashed. "
+         "Override with --allow-floating.")
+    return True
+
+
 def _cmd_approve(args: argparse.Namespace, command: list[str]) -> int:
     if not command:
         _err("Missing server command. Usage: mcp-sentinel approve --name <server> -- <cmd> [args...]")
+        return 2
+    if _refuse_floating_package(args, command):
         return 2
 
     state_dir = resolve_state_dir(args.state_dir)
@@ -75,11 +92,12 @@ def _cmd_approve(args: argparse.Namespace, command: list[str]) -> int:
     server_name = _derive_server_name(args.name, command)
     existing = store.load(server_name)
 
+    prior = existing or {}
     snapshot, warnings = build_startup_snapshot(
         server_name,
         command,
-        watch_paths=args.watch or (),
-        extra_env_names=args.pin_env or (),
+        watch_paths=args.watch or prior.get("watch_paths") or (),
+        extra_env_names=args.pin_env or prior.get("pinned_env_extra") or (),
     )
     for w in warnings:
         _err(f"WARNING: {w}")
@@ -113,6 +131,8 @@ def _cmd_approve(args: argparse.Namespace, command: list[str]) -> int:
 def _cmd_wrap(args: argparse.Namespace, command: list[str]) -> int:
     if not command:
         _err("Missing server command. Usage: mcp-sentinel wrap --name <server> -- <cmd> [args...]")
+        return 2
+    if _refuse_floating_package(args, command):
         return 2
 
     state_dir = resolve_state_dir(args.state_dir)
@@ -200,6 +220,9 @@ def _cmd_wrap(args: argparse.Namespace, command: list[str]) -> int:
         active_pin = actual
     else:
         diffs = diff_startup_pins(existing, actual)
+        if manifest is not None and manifest.env.allow_names is not None:
+            # The manifest already decides which variables the server gets; every other one is stripped.
+            diffs = [d for d in diffs if d["category"] != "env_var"]
         if diffs:
             blocked = not args.warn_only
             recorder.record(
@@ -287,6 +310,8 @@ def _cmd_diff(args: argparse.Namespace) -> int:
         watch_paths=existing.get("watch_paths") or [],
         extra_env_names=existing.get("pinned_env_extra") or [],
     )
+    # This shell's variables are not the ones the MCP client passes, so only `wrap` can compare them.
+    actual["env_var_names"] = existing.get("env_var_names")
     diffs = diff_startup_pins(existing, actual)
     if args.json:
         print(json.dumps({"server": args.name, "clean": not diffs, "diffs": diffs}, indent=2))
@@ -532,7 +557,7 @@ def _cmd_manifest_pull(args: argparse.Namespace) -> int:
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="mcp-sentinel",
-        description="MCP Sentinel (Week 1): startup integrity pinning + redacted-by-default stdio flight recorder.",
+        description="MCP Sentinel: startup integrity pinning + redacted-by-default stdio flight recorder.",
     )
     parser.add_argument("--version", action="version", version=f"mcp-sentinel {__version__}")
 
@@ -565,12 +590,16 @@ def _build_parser() -> argparse.ArgumentParser:
     p_wrap.add_argument("--docker-image", help="Docker image to use with --sandbox docker.")
     p_wrap.add_argument("--require-sandbox", action="store_true", help="Fail closed (exit 2) if no sandbox backend is available.")
     p_wrap.add_argument("--watch", action="append", default=[], help="Extra file or directory to hash (repeatable).")
+    p_wrap.add_argument("--allow-floating", action="store_true",
+                        help="Accept a package launcher without an exact version (npx pkg, uvx pkg@latest).")
     p_wrap.add_argument("--pin-env", action="append", default=[], help="Extra env var name to pin & taint-track.")
     p_wrap.add_argument("--state-dir", help="Override state directory (default: ~/.mcp-sentinel).")
 
     p_approve = sub.add_parser("approve", help="Approve/pin a server's startup state without launching it.")
     p_approve.add_argument("--name", required=True, help="Logical name for this MCP server.")
     p_approve.add_argument("--watch", action="append", default=[], help="Extra file or directory to hash (repeatable).")
+    p_approve.add_argument("--allow-floating", action="store_true",
+                        help="Accept a package launcher without an exact version (npx pkg, uvx pkg@latest).")
     p_approve.add_argument("--pin-env", action="append", default=[], help="Extra env var name to pin & taint-track.")
     p_approve.add_argument("--state-dir", help="Override state directory (default: ~/.mcp-sentinel).")
 

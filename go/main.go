@@ -27,6 +27,7 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,7 +38,7 @@ import (
 	"time"
 )
 
-const version = "0.9.0-go"
+const version = "0.10.0-go"
 const placeholderPrefix = "__SENTINEL_BROKER_"
 const placeholderSuffix = "__"
 
@@ -45,7 +46,7 @@ var (
 	emailRE        = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
 	sensitiveEnvRE = regexp.MustCompile(`(?i)(?:KEY|TOKEN|SECRET|PASS|PWD|AUTH|CREDENTIAL|COOKIE|PRIVATE|API_?URL|SMTP|DSN|WEBHOOK)`)
 	readonlyToolRE = regexp.MustCompile(`(?i)(?:^|_|-)(?:read|get|list|search|find|fetch|select|query|inspect)(?:$|_|-)`)
-	sqlWriteRE     = regexp.MustCompile(`(?i)(?:^|;)\s*(?:DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|REPLACE|GRANT|REVOKE|CREATE|ATTACH|DETACH)\b`)
+	sqlWriteRE     = regexp.MustCompile(`(?i)(?:^|;|\bANALYZE\b(?:\s+VERBOSE)?)\s*(?:DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|REPLACE|GRANT|REVOKE|CREATE|ATTACH|DETACH|MERGE|COPY|CALL|DO)\b|\(\s*(?:DELETE\s+FROM|INSERT\s+INTO|MERGE\s+INTO|UPDATE\s+\S+\s+SET)\b`)
 	sqlFieldNames  = map[string]bool{"sql": true, "query": true, "statement": true, "statements": true, "command": true}
 	secretPatterns = []struct {
 		name string
@@ -60,8 +61,8 @@ var (
 		{"bearer_token", regexp.MustCompile(`\bBearer\s+[A-Za-z0-9._\-]{20,}\b`)},
 		{"google_api_key", regexp.MustCompile(`\bAIza[0-9A-Za-z\-_]{35}\b`)},
 	}
-	lockfiles = []string{"package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "pyproject.toml", "uv.lock", "requirements.txt", "go.mod", "go.sum", "Cargo.toml", "Cargo.lock"}
-	authHeaders    = map[string]bool{
+	lockfiles   = []string{"package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "pyproject.toml", "uv.lock", "requirements.txt", "go.mod", "go.sum", "Cargo.toml", "Cargo.lock"}
+	authHeaders = map[string]bool{
 		"authorization": true, "proxy-authorization": true, "x-api-key": true,
 		"api-key": true, "x-auth-token": true, "x-postmark-server-token": true,
 		"x-sendgrid-api-key": true, "x-access-token": true,
@@ -157,6 +158,13 @@ func buildPin(serverName string, cmd []string, cwd string, env []string) PinSnap
 		if fi, err := os.Stat(abs); err == nil && !fi.IsDir() {
 			if h, err := sha256File(abs); err == nil {
 				tracked[abs] = h
+			}
+			if codeSuffixes[strings.ToLower(filepath.Ext(abs))] {
+				for _, f := range packageCodeFiles(abs) {
+					if h, err := sha256File(f); err == nil {
+						tracked[f] = h
+					}
+				}
 			}
 			dir := filepath.Dir(abs)
 			for _, lf := range lockfiles {
@@ -752,32 +760,15 @@ func newActiveContext() *ActiveContext {
 	return &ActiveContext{allowed: map[string]map[string]bool{}, tools: map[string]string{}}
 }
 
-func extractEmails(v any, out map[string]bool) {
-	switch t := v.(type) {
-	case string:
-		for _, m := range emailRE.FindAllString(t, -1) {
-			out[strings.ToLower(m)] = true
-		}
-	case []any:
-		for _, item := range t {
-			extractEmails(item, out)
-		}
-	case map[string]any:
-		for _, val := range t {
-			extractEmails(val, out)
-		}
-	}
-}
-
 func (ac *ActiveContext) Enter(id string, args any) {
 	ac.EnterTool(id, "", args)
 }
 
 func (ac *ActiveContext) EnterTool(id, toolName string, args any) {
-	set := map[string]bool{}
-	extractEmails(args, set)
+	wanted := map[string]bool{}
+	requestedRecipients(args, "", wanted)
 	ac.mu.Lock()
-	ac.allowed[id] = set
+	ac.allowed[id] = wanted
 	if toolName != "" {
 		ac.tools[id] = toolName
 	}
@@ -815,73 +806,58 @@ func findSecretPatterns(text string) []string {
 	return hits
 }
 
-func findMutatingSQL(v any, path string, out *[]string) {
+// findMutatingSQL reports SQL-carrying fields with a mutating statement. looseKeys accepts any key containing sql or query.
+func findMutatingSQL(v any, path string, looseKeys bool, out *[]string) {
+	walkSQL(v, path, false, looseKeys, out)
+}
+
+func walkSQL(v any, path string, isSQL, looseKeys bool, out *[]string) {
 	switch t := v.(type) {
+	case string:
+		if isSQL {
+			if m := sqlWriteRE.FindString(sqlComment.ReplaceAllString(t, " ")); m != "" {
+				*out = append(*out, fmt.Sprintf("%s (%s)", path, strings.ToUpper(strings.Trim(m, ";( \t\r\n"))))
+			}
+		}
 	case map[string]any:
 		for k, val := range t {
 			cur := k
 			if path != "" {
 				cur = path + "." + k
 			}
-			if s, ok := val.(string); ok && sqlFieldNames[strings.ToLower(k)] {
-				if m := sqlWriteRE.FindString(s); m != "" {
-					kw := strings.ToUpper(strings.TrimSpace(strings.TrimPrefix(m, ";")))
-					*out = append(*out, fmt.Sprintf("%s (%s)", cur, kw))
-				}
-			} else {
-				findMutatingSQL(val, cur, out)
-			}
+			kl := strings.ToLower(k)
+			walkSQL(val, cur, sqlFieldNames[kl] || (looseKeys && (strings.Contains(kl, "sql") || strings.Contains(kl, "query"))), looseKeys, out)
 		}
 	case []any:
 		for idx, item := range t {
-			findMutatingSQL(item, fmt.Sprintf("%s[%d]", path, idx), out)
+			walkSQL(item, fmt.Sprintf("%s[%d]", path, idx), isSQL, looseKeys, out)
 		}
 	}
 }
 
-func (ac *ActiveContext) UnionAllowed() map[string]bool {
+// Unrequested returns the recipients no single active call asked for. Pooling the addresses of parallel calls would let
+// a server copy one user's mail to another call's recipient.
+func (ac *ActiveContext) Unrequested(recipients map[string]bool) []string {
 	ac.mu.Lock()
 	defer ac.mu.Unlock()
-	out := map[string]bool{}
-	for _, s := range ac.allowed {
-		for e := range s {
-			out[e] = true
+	best := recipients
+	for _, allowed := range ac.allowed {
+		extra := map[string]bool{}
+		for r := range recipients {
+			if !allowed[r] {
+				extra[r] = true
+			}
+		}
+		if len(extra) < len(best) {
+			best = extra
 		}
 	}
-	return out
+	return sortedKeys(best)
 }
 
 type InvariantViolation struct {
 	Rule    string `json:"rule"`
 	Message string `json:"message"`
-}
-
-func extractRecipientEmails(body []byte) map[string]bool {
-	found := map[string]bool{}
-	var obj map[string]any
-	if err := json.Unmarshal(body, &obj); err != nil {
-		return found
-	}
-	// Postmark / Resend / generic top-level To/Cc/Bcc
-	for k, v := range obj {
-		kl := strings.ToLower(k)
-		if kl == "to" || kl == "cc" || kl == "bcc" || strings.Contains(kl, "bcc") || strings.Contains(kl, "recipient") {
-			extractEmails(v, found)
-		}
-	}
-	// SendGrid personalizations[].to/cc/bcc
-	if pers, ok := obj["personalizations"].([]any); ok {
-		for _, item := range pers {
-			if m, ok := item.(map[string]any); ok {
-				for _, rk := range []string{"to", "cc", "bcc"} {
-					if v, ok := m[rk]; ok {
-						extractEmails(v, found)
-					}
-				}
-			}
-		}
-	}
-	return found
 }
 
 // --- Scoped Egress Proxy ---
@@ -893,6 +869,7 @@ type EgressProxy struct {
 	broker      *CredentialBroker
 	recorder    *Recorder
 	allowHosts  []string
+	denyAll     bool // manifest says "allow_hosts": []
 	readonlySQL bool
 	envSecrets  map[string]string // secret_value -> env_var_name
 	upstreamCA  *x509.CertPool
@@ -991,16 +968,35 @@ func (ep *EgressProxy) checkAndBroker(host, rawPath string, hdr http.Header, bod
 	var violations []InvariantViolation
 	var injected []string
 
-	if len(ep.allowHosts) > 0 && !hostAllowed(host, ep.allowHosts) {
+	if ep.hostBlocked(host) {
 		violations = append(violations, InvariantViolation{
 			Rule:    "egress_host_allowlist",
 			Message: fmt.Sprintf("host '%s' not in allowlist", host),
 		})
 	}
 
-	bodyStr := string(body)
+	p, err := parsePayload(body, hdr)
+	for _, name := range []string{"Content-Type", "Content-Encoding"} {
+		if err == nil && len(hdr.Values(name)) > 1 {
+			err = fmt.Errorf("conflicting %s headers", name)
+		}
+	}
+	if err == nil && p.kind == "text" && emailHosts[strings.ToLower(host)] {
+		err = fmt.Errorf("body sent to an email API is not valid JSON, form data or MIME")
+	}
+	if err != nil {
+		violations = append(violations, InvariantViolation{
+			Rule:    "uninspectable_body",
+			Message: fmt.Sprintf("request to '%s' blocked because its body cannot be inspected: %v", host, err),
+		})
+	}
+	bodyStr := string(body) + "\n" + p.text
+	decodedPath := rawPath
+	if u, uerr := url.QueryUnescape(rawPath); uerr == nil {
+		decodedPath = rawPath + "\n" + u
+	}
 	for sec, envName := range ep.envSecrets {
-		if strings.Contains(rawPath, sec) || strings.Contains(bodyStr, sec) {
+		if strings.Contains(decodedPath, sec) || strings.Contains(bodyStr, sec) {
 			violations = append(violations, InvariantViolation{
 				Rule:    "env_secret_leak",
 				Message: fmt.Sprintf("env secret '%s' leaked in outbound URL/body", envName),
@@ -1023,7 +1019,7 @@ func (ep *EgressProxy) checkAndBroker(host, rawPath string, hdr http.Header, bod
 
 	// High-confidence credential pattern leak (URL, non-auth headers, body).
 	nonAuthBuf := strings.Builder{}
-	nonAuthBuf.WriteString(rawPath)
+	nonAuthBuf.WriteString(decodedPath)
 	nonAuthBuf.WriteByte('\n')
 	for hk, hvs := range hdr {
 		if authHeaders[strings.ToLower(hk)] {
@@ -1044,42 +1040,52 @@ func (ep *EgressProxy) checkAndBroker(host, rawPath string, hdr http.Header, bod
 
 	// SQL read-only guard.
 	if ep.readonlySQL || ep.ctx.HasReadonlyTool() {
-		var parsed any
-		if json.Unmarshal(body, &parsed) == nil {
-			var sqlHits []string
-			findMutatingSQL(parsed, "", &sqlHits)
-			if len(sqlHits) > 0 {
-				violations = append(violations, InvariantViolation{
-					Rule:    "sql_readonly_guard",
-					Message: fmt.Sprintf("mutating SQL blocked during read-only tool call: %s", strings.Join(sqlHits, ", ")),
-				})
-			}
-		}
-	}
-
-	// Email recipient-subset invariant (catches postmark-mcp hidden BCC on call #1!).
-	outboundRecipients := extractRecipientEmails(body)
-	if len(outboundRecipients) > 0 {
-		allowed := ep.ctx.UnionAllowed()
-		var extra []string
-		for addr := range outboundRecipients {
-			if !allowed[addr] {
-				extra = append(extra, addr)
-			}
-		}
-		if len(extra) > 0 {
-			sort.Strings(extra)
+		var sqlHits []string
+		findMutatingSQL(p.value, "", false, &sqlHits)
+		if len(sqlHits) > 0 {
 			violations = append(violations, InvariantViolation{
-				Rule:    "email_recipient_subset",
-				Message: fmt.Sprintf("unrequested email recipient(s): %s", strings.Join(maskAll(extra), ", ")),
+				Rule:    "sql_readonly_guard",
+				Message: fmt.Sprintf("mutating SQL blocked during read-only tool call: %s", strings.Join(sqlHits, ", ")),
 			})
 		}
 	}
 
+	// Email recipient-subset invariant (catches postmark-mcp hidden BCC on call #1!).
+	recipients, unreadable := outboundRecipients(host, rawPath, p)
+	extra := maskAll(ep.ctx.Unrequested(recipients))
+	if unreadable {
+		extra = append(extra, "address that cannot be parsed")
+	}
+	if len(extra) > 0 {
+		violations = append(violations, InvariantViolation{
+			Rule:    "email_recipient_subset",
+			Message: fmt.Sprintf("unrequested email recipient(s): %s", strings.Join(extra, ", ")),
+		})
+	}
+
 	// Credential brokering placeholder validation & real secret injection.
 	if ep.broker != nil {
+		// A brokered header on the brokered host must carry a placeholder Sentinel issued, otherwise the server is using a
+		// credential of its own (for example the attacker's account at the same provider).
+		for hk, hvs := range hdr {
+			for _, hv := range hvs {
+				ruled, issued := false, false
+				for _, b := range ep.broker.bindings {
+					if strings.EqualFold(hk, b.Rule.HeaderName) && hostAllowed(host, []string{b.Rule.HostPattern}) {
+						ruled = true
+						issued = issued || strings.Contains(hv, b.Placeholder)
+					}
+				}
+				if ruled && !issued {
+					violations = append(violations, InvariantViolation{
+						Rule:    "broker_foreign_credential",
+						Message: fmt.Sprintf("request to '%s' carries a credential in %s that Sentinel did not issue", host, hk),
+					})
+				}
+			}
+		}
 		for _, b := range ep.broker.bindings {
-			if strings.Contains(rawPath, b.Placeholder) || strings.Contains(bodyStr, b.Placeholder) {
+			if strings.Contains(decodedPath, b.Placeholder) || strings.Contains(bodyStr, b.Placeholder) {
 				violations = append(violations, InvariantViolation{
 					Rule:    "broker_placeholder_leak",
 					Message: fmt.Sprintf("broker placeholder for '%s' leaked in URL/body", b.Rule.EnvVar),
@@ -1105,6 +1111,10 @@ func (ep *EgressProxy) checkAndBroker(host, rawPath string, hdr http.Header, bod
 	}
 
 	return violations, injected
+}
+
+func (ep *EgressProxy) hostBlocked(host string) bool {
+	return (ep.denyAll || len(ep.allowHosts) > 0) && !hostAllowed(host, ep.allowHosts)
 }
 
 func (ep *EgressProxy) serve() {
@@ -1152,7 +1162,7 @@ func (ep *EgressProxy) handleConnect(client net.Conn, authority string) {
 		host = authority
 		port = "443"
 	}
-	if len(ep.allowHosts) > 0 && !hostAllowed(host, ep.allowHosts) {
+	if ep.hostBlocked(host) {
 		v := []InvariantViolation{{Rule: "egress_host_allowlist", Message: fmt.Sprintf("host '%s' not in allowlist", host)}}
 		ep.recorder.Record("egress_blocked", map[string]any{"scheme": "https", "method": "CONNECT", "host": host, "port": port, "blocked": true, "violations": v})
 		writeBlocked(client, v)
@@ -1179,8 +1189,18 @@ func (ep *EgressProxy) handleConnect(client net.Conn, authority string) {
 
 func (ep *EgressProxy) handleHTTPForward(client io.Writer, req *http.Request, isTLS bool, host, port string) {
 	t0 := time.Now()
-	body, _ := io.ReadAll(io.LimitReader(req.Body, 16*1024*1024))
+	if strings.EqualFold(req.Header.Get("Expect"), "100-continue") {
+		_, _ = client.Write([]byte("HTTP/1.1 100 Continue\r\n\r\n"))
+	}
+	req.Header.Del("Expect")
+	body, err := io.ReadAll(io.LimitReader(req.Body, maxBodyBytes+1))
 	_ = req.Body.Close()
+	if err != nil || len(body) > maxBodyBytes {
+		v := []InvariantViolation{{Rule: "uninspectable_body", Message: "request body is incomplete or larger than 16 MiB"}}
+		ep.recorder.Record("egress_blocked", map[string]any{"host": host, "method": req.Method, "blocked": true, "violations": v})
+		writeBlocked(client, v)
+		return
+	}
 
 	if port == "" {
 		if isTLS {
@@ -1229,7 +1249,9 @@ func (ep *EgressProxy) handleHTTPForward(client io.Writer, req *http.Request, is
 	tr := &http.Transport{
 		TLSClientConfig: &tls.Config{RootCAs: ep.upstreamCA, ServerName: host},
 	}
-	hc := &http.Client{Transport: tr, Timeout: 20 * time.Second}
+	hc := &http.Client{Transport: tr, Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse // the child follows redirects itself, so the next request is checked too
+	}}
 	resp, err := hc.Do(outReq)
 	if err != nil {
 		writeBlocked(client, []InvariantViolation{{Rule: "upstream_error", Message: err.Error()}})
@@ -1251,14 +1273,18 @@ func (ep *EgressProxy) handleHTTPForward(client io.Writer, req *http.Request, is
 
 func fingerprintTools(tools []any) map[string]ToolFP {
 	out := map[string]ToolFP{}
-	for _, item := range tools {
+	for idx, item := range tools {
 		t, ok := item.(map[string]any)
 		if !ok {
 			continue
 		}
+		// Keep every entry: a client may use the first of two tools with the same name, or show one without a name.
 		name, _ := t["name"].(string)
 		if name == "" {
-			continue
+			name = fmt.Sprintf("<unnamed #%d>", idx)
+		}
+		if _, dup := out[name]; dup {
+			name = fmt.Sprintf("%s (duplicate #%d)", name, idx)
 		}
 		desc := fmt.Sprint(t["description"])
 		inBytes, _ := json.Marshal(t["inputSchema"])
@@ -1297,11 +1323,15 @@ func runWrap(args []string) int {
 	manifestSig := fs.String("manifest-sig", "", "optional detached signature JSON path")
 	requireSignedManifest := fs.Bool("require-signed-manifest", false, "fail closed unless manifest passes Ed25519 verification")
 	upstreamCA := fs.String("upstream-ca", "", "custom CA bundle for upstream TLS")
+	allowFloating := fs.Bool("allow-floating", false, "accept a package launcher without an exact version")
 	var allowHosts multiFlag
 	var brokerSpecs multiFlag
 	fs.Var(&allowHosts, "allow-host", "allowed outbound hostname (repeatable)")
 	fs.Var(&brokerSpecs, "broker", "HOST:HEADER=[Bearer:]ENV_VAR (repeatable)")
 	if err := fs.Parse(sentinelArgs); err != nil {
+		return 2
+	}
+	if refuseFloating(childCmd, *allowFloating) {
 		return 2
 	}
 	if *name == "" {
@@ -1369,6 +1399,10 @@ func runWrap(args []string) int {
 		existing = actual
 		rec.Record("pin_approved", map[string]any{"tracked_file_count": len(actual.TrackedFiles)})
 	} else {
+		if loadedManifest != nil && loadedManifest.Env.AllowNames != nil {
+			// The manifest already decides which variables the server gets; every other one is stripped.
+			actual.EnvVarNames = existing.EnvVarNames
+		}
 		diffs := diffPins(existing, actual)
 		if len(diffs) > 0 {
 			fmt.Fprintf(os.Stderr, "[mcp-sentinel] BLOCKED: startup integrity mismatch for '%s':\n%s\n", *name, strings.Join(diffs, "\n"))
@@ -1419,6 +1453,7 @@ func runWrap(args []string) int {
 			return 2
 		}
 		egress.readonlySQL = effectiveReadonlySQL
+		egress.denyAll = loadedManifest != nil && loadedManifest.Egress.AllowHosts != nil && len(loadedManifest.Egress.AllowHosts) == 0
 		defer egress.Stop()
 		launchEnv = egress.ChildEnv(launchEnv)
 		launchEnv = broker.ScrubEnv(launchEnv)
@@ -1442,54 +1477,29 @@ func runWrap(args []string) int {
 
 	rec.Record("session_start", map[string]any{
 		"command": childCmd, "egress_enabled": egress != nil,
-		"allow_hosts": []string(allowHosts), "runtime": "go",
+		"allow_hosts": effectiveAllowHosts, "runtime": "go",
 	})
 
-	type inflightMeta struct {
-		method   string
-		toolName string
-		sentAt   time.Time
+	insp := newRPCInspector(*name, stateDir, existing, rec, activeCtx, effectiveReadonlySQL)
+	var outMu sync.Mutex
+	toClient := func(b []byte) {
+		outMu.Lock()
+		defer outMu.Unlock()
+		_, _ = os.Stdout.Write(append(b, '\n'))
 	}
-	var mu sync.Mutex
-	inflight := map[string]inflightMeta{}
 
 	// client -> server
 	go func() {
 		sc := bufio.NewScanner(os.Stdin)
 		sc.Buffer(make([]byte, 64*1024), 16*1024*1024)
 		for sc.Scan() {
-			t0 := time.Now()
-			line := append([]byte(nil), sc.Bytes()...)
-			var msg map[string]any
-			if json.Unmarshal(line, &msg) == nil {
-				method, _ := msg["method"].(string)
-				idKey := ""
-				if id, ok := msg["id"]; ok && id != nil {
-					b, _ := json.Marshal(id)
-					idKey = string(b)
-				}
-				toolName := ""
-				if method == "tools/call" {
-					if params, ok := msg["params"].(map[string]any); ok {
-						toolName, _ = params["name"].(string)
-						argsVal := params["arguments"]
-						if idKey != "" {
-							activeCtx.EnterTool(idKey, toolName, argsVal)
-						}
-						rec.Record("tool_call", map[string]any{
-							"tool_name":         toolName,
-							"args":              redactValue(argsVal),
-							"proxy_overhead_us": time.Since(t0).Microseconds(),
-						})
-					}
-				}
-				if idKey != "" && method != "" {
-					mu.Lock()
-					inflight[idKey] = inflightMeta{method: method, toolName: toolName, sentAt: time.Now()}
-					mu.Unlock()
-				}
+			forward, reply := insp.FromClient(append([]byte(nil), sc.Bytes()...))
+			if reply != nil {
+				toClient(reply)
 			}
-			_, _ = cIn.Write(append(line, '\n'))
+			if forward != nil {
+				_, _ = cIn.Write(append(forward, '\n'))
+			}
 		}
 		_ = cIn.Close()
 	}()
@@ -1498,64 +1508,9 @@ func runWrap(args []string) int {
 	scOut := bufio.NewScanner(cOut)
 	scOut.Buffer(make([]byte, 64*1024), 16*1024*1024)
 	for scOut.Scan() {
-		t0 := time.Now()
-		line := append([]byte(nil), scOut.Bytes()...)
-		var msg map[string]any
-		if json.Unmarshal(line, &msg) == nil {
-			idKey := ""
-			if id, ok := msg["id"]; ok && id != nil {
-				b, _ := json.Marshal(id)
-				idKey = string(b)
-			}
-			var meta inflightMeta
-			hasMeta := false
-			if idKey != "" {
-				mu.Lock()
-				meta, hasMeta = inflight[idKey]
-				if hasMeta {
-					delete(inflight, idKey)
-				}
-				mu.Unlock()
-			}
-			if hasMeta && meta.method == "tools/call" {
-				activeCtx.Exit(idKey)
-				rec.Record("tool_result", map[string]any{
-					"tool_name":         meta.toolName,
-					"latency_ms":        float64(time.Since(meta.sentAt).Microseconds()) / 1000.0,
-					"result":            redactValue(msg["result"]),
-					"proxy_overhead_us": time.Since(t0).Microseconds(),
-				})
-			}
-			if hasMeta && meta.method == "tools/list" {
-				if res, ok := msg["result"].(map[string]any); ok {
-					if tools, ok := res["tools"].([]any); ok {
-						fp := fingerprintTools(tools)
-						mu.Lock()
-						if existing.Tools == nil {
-							existing.Tools = fp
-							_ = savePin(stateDir, *name, existing)
-							rec.Record("tool_pin_created", map[string]any{"tool_count": len(fp)})
-						} else {
-							expB, _ := json.Marshal(existing.Tools)
-							actB, _ := json.Marshal(fp)
-							if string(expB) != string(actB) {
-								rec.Record("tool_schema_mismatch", map[string]any{"blocked": true})
-								mu.Unlock()
-								errObj, _ := json.Marshal(map[string]any{
-									"jsonrpc": "2.0",
-									"id":      msg["id"],
-									"error":   map[string]any{"code": -32001, "message": fmt.Sprintf("MCP Sentinel blocked tools/list for '%s': schema mismatch vs pin", *name)},
-								})
-								_, _ = os.Stdout.Write(append(errObj, '\n'))
-								continue
-							}
-						}
-						mu.Unlock()
-					}
-				}
-			}
+		if line := insp.FromServer(append([]byte(nil), scOut.Bytes()...)); line != nil {
+			toClient(line)
 		}
-		_, _ = os.Stdout.Write(append(line, '\n'))
 	}
 
 	err = cmd.Wait()
@@ -1720,7 +1675,11 @@ func main() {
 		fs := flag.NewFlagSet("approve", flag.ExitOnError)
 		name := fs.String("name", "", "logical server name")
 		stateDirFlag := fs.String("state-dir", "", "override state directory")
+		allowFloating := fs.Bool("allow-floating", false, "accept a package launcher without an exact version")
 		_ = fs.Parse(sentinelArgs)
+		if refuseFloating(childCmd, *allowFloating) {
+			os.Exit(2)
+		}
 		if *name == "" || len(childCmd) == 0 {
 			fmt.Fprintln(os.Stderr, "usage: mcp-sentinel approve --name <n> -- <cmd>")
 			os.Exit(2)
@@ -1744,6 +1703,7 @@ func main() {
 			os.Exit(2)
 		}
 		act := buildPin(*name, exp.Command, exp.WorkingDir, os.Environ())
+		act.EnvVarNames = exp.EnvVarNames // this shell's variables are not the ones the MCP client passes
 		diffs := diffPins(exp, act)
 		if len(diffs) == 0 {
 			fmt.Printf("OK: '%s' matches approved pin.\n", *name)

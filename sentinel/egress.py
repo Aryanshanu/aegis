@@ -319,6 +319,48 @@ class EphemeralCA:
         shutil.rmtree(self._tmpdir, ignore_errors=True)
 
 
+class UnsafeRequest(ValueError):
+    """The request could mean something else to the upstream server than it does to Sentinel."""
+
+
+_UNAMBIGUOUS_HEADERS = frozenset({"host", "content-type", "content-encoding", "content-length", "transfer-encoding"})
+
+
+def _parse_head(header_bytes: bytes) -> tuple[str, dict[str, str]]:
+    """Parse request line and headers, refusing anything a more lenient server could split differently."""
+    lines = header_bytes.decode("latin-1").split("\r\n")
+    headers: dict[str, str] = {}
+    seen: dict[str, str] = {}
+    for line in lines:
+        if any(c in line for c in "\r\n\0"):
+            raise UnsafeRequest("bare CR, LF or NUL in request headers")
+    for line in lines[1:]:
+        name, sep, value = line.partition(":")
+        if not sep or not name or name != name.strip():
+            raise UnsafeRequest("malformed header line")
+        value = value.strip()
+        lower = name.lower()
+        if lower in _UNAMBIGUOUS_HEADERS and seen.get(lower, value) != value:
+            raise UnsafeRequest(f"conflicting {lower} headers")
+        seen[lower] = value
+        headers[name] = value
+    if len(lines[0].split(" ")) != 3:
+        raise UnsafeRequest("malformed request line")
+    if seen.get("transfer-encoding", "chunked").lower() != "chunked":
+        raise UnsafeRequest("unsupported Transfer-Encoding")
+    return lines[0], headers
+
+
+def _check_authority(headers: Mapping[str, str], host: str) -> None:
+    """The Host header must name the destination that was checked, otherwise a shared front end (CDN) could route the
+    request to a different site ("domain fronting")."""
+    value = next((v for k, v in headers.items() if k.lower() == "host"), None)
+    if value is None:
+        return
+    if _parse_host_port(value, 0)[0].strip("[]").lower().rstrip(".") != host.strip("[]").lower().rstrip("."):
+        raise UnsafeRequest("Host header does not match the connection's destination")
+
+
 def _read_http_message(sock: socket.socket, max_body_bytes: int = 16 * 1024 * 1024) -> tuple[str, dict[str, str], bytes] | None:
     """Read a single HTTP/1.x request head + body from a socket."""
     buf = bytearray()
@@ -335,18 +377,14 @@ def _read_http_message(sock: socket.socket, max_body_bytes: int = 16 * 1024 * 10
     header_bytes = bytes(buf[:sep])
     body_buf = bytearray(buf[sep + 4 :])
 
-    lines = header_bytes.decode("latin-1").split("\r\n")
-    if not lines or not lines[0]:
+    if not header_bytes:
         return None
-    request_line = lines[0]
-    headers: dict[str, str] = {}
-    for line in lines[1:]:
-        if ":" in line:
-            k, v = line.split(":", 1)
-            headers[k.strip()] = v.strip()
+    request_line, headers = _parse_head(header_bytes)
 
     lower_headers = {k.lower(): v for k, v in headers.items()}
     transfer_encoding = lower_headers.get("transfer-encoding", "").lower()
+    if lower_headers.get("expect", "").lower() == "100-continue":
+        sock.sendall(b"HTTP/1.1 100 Continue\r\n\r\n")
 
     if "chunked" in transfer_encoding:
         body = _read_chunked_body(sock, body_buf, max_body_bytes)
@@ -357,7 +395,7 @@ def _read_http_message(sock: socket.socket, max_body_bytes: int = 16 * 1024 * 10
         while len(body_buf) < content_len:
             chunk = sock.recv(min(65536, content_len - len(body_buf)))
             if not chunk:
-                break
+                raise ValueError("connection closed before the full body arrived")
             body_buf.extend(chunk)
         body = bytes(body_buf[:content_len])
     else:
@@ -431,7 +469,7 @@ def _relay_raw_bidirectional(a: socket.socket, b: socket.socket) -> None:
 def _build_outbound_request(method: str, target_path: str, headers: Mapping[str, str], body: bytes) -> bytes:
     """Serialize clean HTTP/1.1 request forcing Connection: close for reliable framing."""
     out_headers: list[tuple[str, str]] = []
-    skip = {"proxy-connection", "proxy-authorization", "connection", "transfer-encoding", "content-length"}
+    skip = {"proxy-connection", "proxy-authorization", "connection", "transfer-encoding", "content-length", "expect"}
     for k, v in headers.items():
         if k.lower() in skip:
             continue
@@ -488,8 +526,23 @@ class _ProxyHandler(socketserver.BaseRequestHandler):
                 self._handle_connect(proxy, client_sock, target)
             else:
                 self._handle_plain_http(proxy, client_sock, method, target, headers, body)
+        except UnsafeRequest as exc:
+            self._refuse_unsafe(proxy, client_sock, "http", "", 0, exc)
         except (OSError, ValueError):
             return
+
+    @staticmethod
+    def _refuse_unsafe(proxy: "ScopedEgressProxy", sock: socket.socket, scheme: str, host: str, port: int, exc: UnsafeRequest) -> None:
+        """Refused even with --warn-only: forwarding a request Sentinel may have misread would defeat every other rule."""
+        violation = InvariantViolation(rule="malformed_request", severity="high", message=f"Outbound request refused: {exc}.",
+                                       detail={"host": host})
+        proxy._record_violations(scheme=scheme, method="?", host=host, port=port, path="/", body_bytes=0,
+                                 violations=[violation], blocked=True, overhead_us=0)
+        try:
+            _send_http_error(sock, 403, "Forbidden", {"error": "mcp_sentinel_blocked", "message": violation.message,
+                                                      "violations": [violation.to_dict()]})
+        except OSError:
+            pass
 
     def _handle_connect(self, proxy: "ScopedEgressProxy", client_sock: socket.socket, authority: str) -> None:
         t0 = time.perf_counter_ns()
@@ -553,6 +606,9 @@ class _ProxyHandler(socketserver.BaseRequestHandler):
             if len(inner_parts) < 2:
                 return
             inner_method, inner_target = inner_parts[0].upper(), inner_parts[1]
+            _check_authority(inner_headers, host)
+            if not inner_target.startswith("/") and inner_target != "*":
+                raise UnsafeRequest("absolute request target inside a tunnel")
 
             violations = proxy.invariants.check_http_request(
                 method=inner_method,
@@ -623,6 +679,8 @@ class _ProxyHandler(socketserver.BaseRequestHandler):
                         if not chunk:
                             break
                         tls_client.sendall(chunk)
+        except UnsafeRequest as exc:
+            self._refuse_unsafe(proxy, tls_client, "https", host, port, exc)
         finally:
             try:
                 tls_client.close()
@@ -650,6 +708,9 @@ class _ProxyHandler(socketserver.BaseRequestHandler):
             host_header = headers.get("Host") or headers.get("host") or ""
             host, port = _parse_host_port(host_header, 80)
             path = target
+        if not host:
+            raise UnsafeRequest("no destination host")
+        _check_authority(headers, host)
 
         violations = proxy.invariants.check_http_request(
             method=method,

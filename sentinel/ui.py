@@ -15,6 +15,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from .localhttp import is_local_request
 from .manifest import list_builtin_manifests
 from .pinning import PinStore, build_startup_snapshot, diff_startup_pins
 from .recorder import FlightRecorder, build_report
@@ -693,10 +694,10 @@ function renderOverview(){
 
   const ovPins = document.getElementById("ov-pins");
   ovPins.innerHTML = d.pins.length ? d.pins.slice(0,5).map(p => `
-    <tr class="row-click" onclick="openPinDrawer('${esc(p.server_name)}')">
+    <tr class="row-click" onclick="openPinDrawer(${esc(JSON.stringify(p.server_name))})">
       <td><b>${esc(p.server_name)}</b></td>
       <td><span class="pill ${p.clean?'ok':'bad'}">${p.clean?'CLEAN':'DRIFT'}</span></td>
-      <td><button class="btn sm ${p.clean?'':'primary'}" onclick="event.stopPropagation();approve('${esc(p.server_name)}')" ${p.mode==='remote'?'disabled':''}>${p.mode==='remote'?'Remote':(p.clean?'Re-pin':'Approve')}</button></td>
+      <td><button class="btn sm ${p.clean?'':'primary'}" onclick="event.stopPropagation();approve(${esc(JSON.stringify(p.server_name))})" ${p.mode==='remote'?'disabled':''}>${p.mode==='remote'?'Remote':(p.clean?'Re-pin':'Approve')}</button></td>
     </tr>`).join("") : `<tr><td colspan="3" class="empty">No pinned servers yet.</td></tr>`;
 
   const alerts = (d.report.recent_alerts || []).slice().reverse().slice(0,5);
@@ -719,13 +720,13 @@ function renderServers(){
   const body = document.getElementById("pins-body");
   if(!rows.length){ body.innerHTML = `<tr><td colspan="6" class="empty">No matching servers.</td></tr>`; return; }
   body.innerHTML = rows.map(p => `
-    <tr class="row-click" onclick="openPinDrawer('${esc(p.server_name)}')">
+    <tr class="row-click" onclick="openPinDrawer(${esc(JSON.stringify(p.server_name))})">
       <td><b>${esc(p.server_name)}</b></td>
       <td><span class="pill info">${esc(p.mode.toUpperCase())}</span></td>
       <td><span class="pill ${p.clean?'ok':'bad'}">${p.clean?'CLEAN':'DRIFT ('+(p.diffs||[]).length+')'}</span></td>
       <td class="mono dim truncate" title="${esc((p.command||[p.upstream_url||'']).join(' '))}">${esc((p.command||[p.upstream_url||'']).join(' '))}</td>
       <td class="dim">${p.file_count} files · ${p.tool_count} tools</td>
-      <td><button class="btn sm ${p.clean?'':'primary'}" onclick="event.stopPropagation();approve('${esc(p.server_name)}')" ${p.mode==='remote'?'disabled':''}>${p.mode==='remote'?'Remote':(p.clean?'Re-pin':'Approve Drift')}</button></td>
+      <td><button class="btn sm ${p.clean?'':'primary'}" onclick="event.stopPropagation();approve(${esc(JSON.stringify(p.server_name))})" ${p.mode==='remote'?'disabled':''}>${p.mode==='remote'?'Remote':(p.clean?'Re-pin':'Approve Drift')}</button></td>
     </tr>`).join("");
 }
 
@@ -769,7 +770,7 @@ function renderManifests(){
           <div class="kpi-lbl" style="margin-bottom:6px">Allowed Env Names</div>
           <div class="tag-list">${(m.env_allow_names||[]).map(e => `<span class="tag">${esc(e)}</span>`).join('') || '<span class="muted">inherited</span>'}</div>
         </div>
-        <button class="btn sm" onclick="copyText('${esc(cmd)}','Copied wrap command')">Copy wrap command</button>
+        <button class="btn sm" onclick="copyText(${esc(JSON.stringify(cmd))},'Copied wrap command')">Copy wrap command</button>
       </div>`;
   }).join("");
 }
@@ -853,7 +854,7 @@ function openPinDrawer(name){
      <div><div class="kpi-lbl" style="margin-bottom:6px">Tracked Artifacts</div><div class="dim">${p.file_count} pinned file(s) · ${p.tool_count} tool schema(s)</div></div>
      ${p.mode !== 'remote' ? `<div><div class="kpi-lbl" style="margin-bottom:6px">CLI Re-approve</div><pre class="codebox">${esc(approveCli)}</pre></div>` : ''}`,
     `<button class="btn" onclick="copyText(${esc(JSON.stringify(approveCli))},'CLI command copied')">Copy CLI</button>` +
-    (p.mode !== 'remote' ? `<button class="btn ${p.clean?'primary':'danger'}" onclick="approve('${esc(p.server_name)}');closeDrawer()">${p.clean?'Re-pin':'Approve Drift'}</button>` : '')
+    (p.mode !== 'remote' ? `<button class="btn ${p.clean?'primary':'danger'}" onclick="approve(${esc(JSON.stringify(p.server_name))});closeDrawer()">${p.clean?'Re-pin':'Approve Drift'}</button>` : '')
   );
 }
 function openAlertDrawer(idx){
@@ -949,6 +950,7 @@ class ApprovalDashboardServer:
                     watch_paths=pin.get("watch_paths") or [],
                     extra_env_names=pin.get("pinned_env_extra") or [],
                 )
+                actual["env_var_names"] = pin.get("env_var_names")  # the dashboard's own variables are not the server's
                 diffs = diff_startup_pins(pin, actual)
             tools_val = pin.get("tools")
             pins_view.append(
@@ -1002,6 +1004,7 @@ class ApprovalDashboardServer:
             watch_paths=existing.get("watch_paths") or [],
             extra_env_names=existing.get("pinned_env_extra") or [],
         )
+        snapshot["env_var_names"] = existing.get("env_var_names")
         diffs = diff_startup_pins(existing, snapshot)
         if not diffs:
             snapshot["tools"] = existing.get("tools")
@@ -1028,7 +1031,15 @@ class ApprovalDashboardServer:
                 self.end_headers()
                 self.wfile.write(raw)
 
+            def _refuse_foreign(self) -> bool:
+                if is_local_request(self.headers, owner.listen_host):
+                    return False
+                self._send_json(403, {"error": "request does not come from this machine's dashboard"})
+                return True
+
             def do_GET(self) -> None:  # noqa: N802
+                if self._refuse_foreign():
+                    return
                 if self.path == "/" or self.path == "/index.html":
                     self.send_response(200)
                     self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -1043,6 +1054,8 @@ class ApprovalDashboardServer:
                 self._send_json(404, {"error": "not found"})
 
             def do_POST(self) -> None:  # noqa: N802
+                if self._refuse_foreign():
+                    return
                 if self.path != "/api/approve":
                     self._send_json(404, {"error": "not found"})
                     return

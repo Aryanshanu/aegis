@@ -11,7 +11,9 @@ from typing import Any, Mapping, Sequence
 
 MANIFEST_SCHEMA_VERSION = 1
 
-BUILTIN_MANIFESTS_DIR = Path(__file__).resolve().parent.parent / "manifests"
+# Installed wheels carry the manifests as `sentinel/_manifests`; a source checkout uses the top-level `manifests/`.
+_PACKAGED_MANIFESTS = Path(__file__).resolve().parent / "_manifests"
+BUILTIN_MANIFESTS_DIR = _PACKAGED_MANIFESTS if _PACKAGED_MANIFESTS.is_dir() else Path(__file__).resolve().parent.parent / "manifests"
 
 # Always denied by default inside OS sandboxes (even if a manifest omits them).
 DEFAULT_DENY_PATHS: tuple[str, ...] = (
@@ -100,6 +102,7 @@ class EgressPolicy:
     allow_hosts: tuple[str, ...] = ()
     tls_inspect: bool = True
     proxy_only: bool = True
+    deny_all: bool = False  # manifest says `"allow_hosts": []`: no outbound hosts (an absent key means "no allowlist")
 
 
 @dataclass
@@ -319,6 +322,7 @@ def parse_manifest(data: Mapping[str, Any], *, source_path: str | None = None) -
             allow_hosts=_expect_str_list(egress_raw.get("allow_hosts"), "egress.allow_hosts"),
             tls_inspect=_expect_bool(egress_raw.get("tls_inspect"), "egress.tls_inspect", True),
             proxy_only=_expect_bool(egress_raw.get("proxy_only"), "egress.proxy_only", True),
+            deny_all=egress_raw.get("allow_hosts") == [],
         ),
         filesystem=FilesystemPolicy(
             read_paths=_expect_str_list(fs_raw.get("read_paths"), "filesystem.read_paths"),

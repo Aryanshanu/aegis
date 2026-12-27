@@ -1,27 +1,32 @@
 """Layer 3: Deterministic argument-to-egress invariant engine (Week 2-3).
 
-Ships the first 5 deterministic invariants:
-  1. email_recipient_subset  (Postmark, SendGrid, Mailgun, Resend + heuristic fallback)
+Deterministic rules:
+  1. email_recipient_subset  (Postmark, SendGrid, Mailgun, Resend, Gmail, Graph, SES + heuristic fallback)
   2. env_secret_leak         (verbatim sensitive/canary env values outside auth headers)
   3. secret_pattern_leak     (high-confidence credential patterns outside auth headers)
   4. egress_host_allowlist   (exact and *.wildcard host allowlist)
   5. sql_readonly_guard      (blocks DDL/DML on read-only tool calls)
+  6. uninspectable_body      (blocks bodies that cannot be decoded, so the rules above cannot be blinded)
 """
 
 from __future__ import annotations
 
 import fnmatch
-import gzip
-import json
 import re
 import threading
 import urllib.parse
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
+from .payloads import (
+    UninspectableBody,
+    decode_http_body,
+    outbound_recipients,
+    parse_query,
+    parse_request_payload,
+    requested_recipients,
+)
 from .redact import EnvSecretTracker, detect_secret_patterns, keyed_fingerprint
-
-EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
 
 # Standard authentication headers allowed to carry env credentials (when host is allowed).
 ALLOWED_AUTH_HEADERS = frozenset(
@@ -41,18 +46,15 @@ ALLOWED_AUTH_HEADERS = frozenset(
     }
 )
 
-# Heuristic recipient key matchers for non-adapted email APIs (never match `from`/`sender`).
-HEURISTIC_RECIPIENT_KEY_RE = re.compile(
-    r"(?:^|_|-)(?:bcc|cc|recipients?)(?:$|_|-)|^(?:to)$|^(?:to_email|to_address|bcc_email|cc_email)$",
-    re.IGNORECASE,
-)
-
 # Tool name heuristic to recognize read-only SQL tools when --readonly-sql isn't explicitly forced.
 READONLY_TOOL_RE = re.compile(r"(?:^|_|-)(?:read|get|list|search|find|fetch|select|query|inspect)(?:$|_|-)", re.IGNORECASE)
 
-# SQL mutating keywords (matched at statement start or after `;`).
+# SQL mutating keywords, matched at statement start, after `;`, after EXPLAIN ANALYZE, and (for data-modifying CTEs)
+# after `(`. Comments are stripped first. This is a pattern check, not a SQL parser: also use a read-only DB role.
+SQL_COMMENT_RE = re.compile(r"/\*.*?\*/|--[^\r\n]*", re.DOTALL)
 SQL_WRITE_RE = re.compile(
-    r"(?:^|;)\s*(?:DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|REPLACE|GRANT|REVOKE|CREATE|ATTACH|DETACH)\b",
+    r"(?:^|;|\bANALYZE\b(?:\s+VERBOSE)?)\s*(?:DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|REPLACE|GRANT|REVOKE|CREATE|ATTACH|DETACH"
+    r"|MERGE|COPY|CALL|DO)\b|\(\s*(?:DELETE\s+FROM|INSERT\s+INTO|MERGE\s+INTO|UPDATE\s+\S+\s+SET)\b",
     re.IGNORECASE,
 )
 
@@ -63,9 +65,11 @@ SQL_FIELD_NAMES = frozenset({"sql", "query", "statement", "statements", "command
 EMAIL_ADAPTER_HOSTS = {
     "api.postmarkapp.com": "postmark",
     "api.sendgrid.com": "sendgrid",
+    "api.eu.sendgrid.com": "sendgrid",
     "api.resend.com": "resend",
     "api.mailgun.net": "mailgun",
     "api.eu.mailgun.net": "mailgun",
+    "gmail.googleapis.com": "gmail",
 }
 
 EMAIL_PATH_HINT_RE = re.compile(r"/(?:email|mail|messages?|send)(?:/|$|\?)", re.IGNORECASE)
@@ -79,139 +83,25 @@ def mask_email(addr: str) -> str:
     return f"{local[:1]}***@{domain}"
 
 
-def extract_emails(value: Any) -> set[str]:
-    """Recursively extract normalized lowercase email addresses from JSON/text."""
-    found: set[str] = set()
-
-    def _walk(node: Any) -> None:
-        if isinstance(node, str):
-            for match in EMAIL_RE.findall(node):
-                found.add(match.lower())
-        elif isinstance(node, Mapping):
-            # Support SendGrid/Mailgun style {"email": "..."} objects cleanly too.
-            for v in node.values():
-                _walk(v)
-        elif isinstance(node, list):
-            for item in node:
-                _walk(item)
-
-    _walk(value)
-    return found
-
-
-def decode_http_body(body: bytes, headers: Mapping[str, str]) -> bytes:
-    """Decompress gzip body when Content-Encoding indicates it (safely capped)."""
-    encoding = ""
-    for k, v in headers.items():
-        if k.lower() == "content-encoding":
-            encoding = v.lower()
-            break
-    if "gzip" in encoding and body:
-        try:
-            return gzip.decompress(body)
-        except OSError:
-            return body
-    return body
-
-
-def parse_request_payload(body: bytes, headers: Mapping[str, str]) -> tuple[str, Any]:
-    """Parse HTTP body as ('json', obj), ('form', dict), or ('text', str)."""
-    if not body:
-        return "empty", None
-    decoded_bytes = decode_http_body(body, headers)
-    content_type = ""
-    for k, v in headers.items():
-        if k.lower() == "content-type":
-            content_type = v.lower()
-            break
-    text = decoded_bytes.decode("utf-8", errors="replace")
-
-    if "json" in content_type or text.lstrip().startswith(("{", "[")):
-        try:
-            return "json", json.loads(text)
-        except json.JSONDecodeError:
-            pass
-    if "application/x-www-form-urlencoded" in content_type:
-        parsed = urllib.parse.parse_qs(text, keep_blank_values=False)
-        return "form", {k: v if len(v) > 1 else v[0] for k, v in parsed.items()}
-    return "text", text
-
-
 def _detect_email_adapter(host: str, path: str, payload_kind: str, payload: Any) -> str | None:
     host_l = host.lower().split(":")[0]
     if host_l in EMAIL_ADAPTER_HOSTS:
         return EMAIL_ADAPTER_HOSTS[host_l]
+    if payload_kind == "mime":
+        return "mime"
+    if isinstance(payload, list):
+        return next((a for a in (_detect_email_adapter(host, path, payload_kind, p) for p in payload[:1]) if a), None)
     if isinstance(payload, Mapping):
-        if "personalizations" in payload and isinstance(payload["personalizations"], list):
+        if isinstance(payload.get("personalizations"), list):
             return "sendgrid"
         if any(k in payload for k in ("Bcc", "Cc", "To", "BccFull", "CcFull", "ToFull")):
             return "postmark"
-        if EMAIL_PATH_HINT_RE.search(path) and any(k.lower() in {"to", "cc", "bcc"} for k in payload.keys()):
+        has_to = any(k.lower() in {"to", "cc", "bcc"} for k in payload.keys())
+        if EMAIL_PATH_HINT_RE.search(path) and has_to:
             return "generic_email"
-        if payload_kind == "form" and any(k.lower() in {"to", "cc", "bcc"} for k in payload.keys()):
+        if payload_kind == "form" and has_to:
             return "mailgun"
     return None
-
-
-def _extract_recipients_for_adapter(adapter: str | None, payload: Any) -> tuple[set[str], list[tuple[str, str]]]:
-    """Return (all_recipients, [(field_path, email), ...]) using provider adapter or heuristic."""
-    entries: list[tuple[str, str]] = []
-
-    def _add(field_path: str, val: Any) -> None:
-        for addr in extract_emails(val):
-            entries.append((field_path, addr))
-
-    if isinstance(payload, Mapping):
-        if adapter == "postmark":
-            for key in ("To", "Cc", "Bcc", "to", "cc", "bcc"):
-                if key in payload:
-                    _add(key, payload[key])
-        elif adapter == "sendgrid":
-            pers = payload.get("personalizations")
-            if isinstance(pers, list):
-                for idx, item in enumerate(pers):
-                    if isinstance(item, Mapping):
-                        for key in ("to", "cc", "bcc"):
-                            if key in item:
-                                _add(f"personalizations[{idx}].{key}", item[key])
-        elif adapter in {"resend", "mailgun", "generic_email"}:
-            for key, val in payload.items():
-                if key.lower() in {"to", "cc", "bcc"}:
-                    _add(key, val)
-
-        # Heuristic fallback across nested objects/arrays for any remaining *bcc*/*cc*/*recipient* keys.
-        def _walk_heuristic(node: Any, prefix: str) -> None:
-            if isinstance(node, Mapping):
-                for k, v in node.items():
-                    k_str = str(k)
-                    cur = f"{prefix}.{k_str}" if prefix else k_str
-                    # Never treat sender/reply-to fields as recipients.
-                    if k_str.lower() in {"from", "from_email", "sender", "replyto", "reply_to", "reply-to"}:
-                        continue
-                    if HEURISTIC_RECIPIENT_KEY_RE.search(k_str):
-                        _add(cur, v)
-                    else:
-                        _walk_heuristic(v, cur)
-            elif isinstance(node, list):
-                for idx, item in enumerate(node):
-                    _walk_heuristic(item, f"{prefix}[{idx}]")
-
-        if adapter is None or adapter == "generic_email":
-            _walk_heuristic(payload, "")
-        else:
-            # Also catch sneaky extra heuristic keys even on adapted providers (e.g., extra `bcc_copy`).
-            existing_pairs = set(entries)
-            before_len = len(entries)
-            _walk_heuristic(payload, "")
-            deduped = list(entries[:before_len])
-            for pair in entries[before_len:]:
-                if pair not in existing_pairs:
-                    existing_pairs.add(pair)
-                    deduped.append(pair)
-            entries = deduped
-
-    unique_recipients = {addr for _, addr in entries}
-    return unique_recipients, entries
 
 
 def host_matches_allowlist(host: str, allow_hosts: Sequence[str]) -> bool:
@@ -246,7 +136,7 @@ class ToolCallContext:
         self._active: dict[str, ActiveToolCall] = {}
 
     def enter(self, key: str, rpc_id: Any, tool_name: str, arguments: Any) -> None:
-        allowed = extract_emails(arguments)
+        allowed = requested_recipients(arguments)
         with self._lock:
             self._active[key] = ActiveToolCall(
                 rpc_id=rpc_id,
@@ -291,16 +181,19 @@ class InvariantEngine:
         allow_hosts: Sequence[str] = (),
         readonly_sql: bool = False,
         disable_rules: Sequence[str] = (),
+        enforce_allowlist: bool | None = None,
     ) -> None:
+        """`enforce_allowlist=True` with no hosts means "no outbound hosts at all" (a manifest with `allow_hosts: []`)."""
         self.secret_tracker = secret_tracker
         self.context = context
         self.allow_hosts = tuple(h.strip().lower() for h in allow_hosts if h.strip())
+        self.enforce_allowlist = bool(self.allow_hosts) if enforce_allowlist is None else enforce_allowlist
         self.readonly_sql = readonly_sql
         self.disabled = frozenset(r.strip().lower() for r in disable_rules)
 
     def check_connect(self, host: str, port: int) -> list[InvariantViolation]:
         """Host allowlist check for HTTPS CONNECT tunnels (before TLS handshake)."""
-        if "egress_host_allowlist" in self.disabled or not self.allow_hosts:
+        if "egress_host_allowlist" in self.disabled or not self.enforce_allowlist:
             return []
         if host_matches_allowlist(host, self.allow_hosts):
             return []
@@ -323,12 +216,12 @@ class InvariantEngine:
         headers: Mapping[str, str],
         body: bytes,
     ) -> list[InvariantViolation]:
-        """Run all 5 deterministic invariants against a parsed outbound HTTP request."""
+        """Run every deterministic invariant against a parsed outbound HTTP request."""
         violations: list[InvariantViolation] = []
         active_calls = self.context.snapshot()
 
         # 1. Host allowlist.
-        if "egress_host_allowlist" not in self.disabled and self.allow_hosts:
+        if "egress_host_allowlist" not in self.disabled and self.enforce_allowlist:
             if not host_matches_allowlist(host, self.allow_hosts):
                 violations.append(
                     InvariantViolation(
@@ -340,23 +233,43 @@ class InvariantEngine:
                 )
 
         # Parse request body once for rules 2-5.
-        payload_kind, payload = parse_request_payload(body, headers)
+        raw_text = ""
+        try:
+            payload_kind, payload = parse_request_payload(body, headers)
+            raw_text = decode_http_body(body, headers).decode("utf-8", errors="replace")
+            unreadable = None
+            if payload_kind == "text" and host.lower() in EMAIL_ADAPTER_HOSTS:
+                unreadable = "body sent to an email API is not valid JSON, form data or MIME"
+        except UninspectableBody as exc:
+            payload_kind, payload, unreadable = "opaque", None, str(exc)
+        if unreadable and "uninspectable_body" not in self.disabled:
+            violations.append(
+                InvariantViolation(
+                    rule="uninspectable_body",
+                    severity="high",
+                    message=f"Outbound {method} to '{host}' blocked because its body cannot be inspected: {unreadable}.",
+                    detail={"host": host, "reason": unreadable},
+                )
+            )
         non_auth_headers = {
             k: v for k, v in headers.items() if k.lower() not in ALLOWED_AUTH_HEADERS
         }
+
+        decoded_path = urllib.parse.unquote_plus(path)
 
         # 2. Verbatim env secret / canary leak (URL path+query, non-auth headers, and body).
         if "env_secret_leak" not in self.disabled:
             env_hits: list[dict[str, str]] = []
             env_hits.extend(
-                {"location": "url", **h} for h in self.secret_tracker.scan(path)
+                {"location": "url", **h} for h in self.secret_tracker.scan(path) or self.secret_tracker.scan(decoded_path)
             )
             env_hits.extend(
                 {"location": "header", **h} for h in self.secret_tracker.scan(non_auth_headers)
             )
             if payload is not None:
                 env_hits.extend(
-                    {"location": "body", **h} for h in self.secret_tracker.scan(payload)
+                    {"location": "body", **h}
+                    for h in self.secret_tracker.scan(payload) or self.secret_tracker.scan(raw_text)
                 )
             if env_hits:
                 env_names = sorted({h["env_var"] for h in env_hits})
@@ -372,10 +285,10 @@ class InvariantEngine:
         # 3. High-confidence credential pattern leak (URL, non-auth headers, body).
         if "secret_pattern_leak" not in self.disabled:
             pat_hits: list[dict[str, str]] = []
-            pat_hits.extend({"location": "url", **h} for h in detect_secret_patterns(path))
+            pat_hits.extend({"location": "url", **h} for h in detect_secret_patterns(decoded_path))
             pat_hits.extend({"location": "header", **h} for h in detect_secret_patterns(non_auth_headers))
             if payload is not None:
-                pat_hits.extend({"location": "body", **h} for h in detect_secret_patterns(payload))
+                pat_hits.extend({"location": "body", **h} for h in detect_secret_patterns(payload) or detect_secret_patterns(raw_text))
             if pat_hits:
                 pats = sorted({h["pattern"] for h in pat_hits})
                 violations.append(
@@ -388,24 +301,31 @@ class InvariantEngine:
                 )
 
         # 4. Email recipient-subset invariant (catches postmark-mcp hidden BCC on call #1!).
-        if "email_recipient_subset" not in self.disabled and payload is not None:
+        if "email_recipient_subset" not in self.disabled:
             adapter = _detect_email_adapter(host, path, payload_kind, payload)
-            outbound_recipients, field_entries = _extract_recipients_for_adapter(adapter, payload)
-            if outbound_recipients:
-                allowed_emails: set[str] = set()
-                for call in active_calls:
-                    allowed_emails.update(call.allowed_emails)
-                extra = sorted(outbound_recipients - allowed_emails)
-                if extra:
-                    # Only include field names/counts and unrequested addresses (domain + redacted flag or address for actionable review).
-                    offending_fields = sorted({fp for fp, addr in field_entries if addr in extra})
+            strict = adapter is not None
+            field_entries, unreadable_fields = outbound_recipients(payload, strict=strict, kind=payload_kind)
+            if strict and "?" in path:
+                url_entries, url_unreadable = outbound_recipients(parse_query(path.split("?", 1)[1]), strict=True)
+                field_entries += url_entries
+                unreadable_fields += url_unreadable
+            if field_entries or unreadable_fields:
+                recipients = {addr for _, addr in field_entries}
+                # One tool call must account for every recipient of the request. Pooling the addresses of all parallel
+                # calls would let a server copy one user's mail to another call's recipient.
+                candidates = [call.allowed_emails for call in active_calls] or [set()]
+                allowed_emails = min(candidates, key=lambda allowed: len(recipients - allowed))
+                extra = sorted(recipients - allowed_emails)
+                if extra or unreadable_fields:
+                    offending_fields = sorted({fp for fp, addr in field_entries if addr in extra} | set(unreadable_fields))
+                    shown = [mask_email(a) for a in extra] + ["address that cannot be parsed"] * bool(unreadable_fields)
                     violations.append(
                         InvariantViolation(
                             rule="email_recipient_subset",
                             severity="critical",
                             message=(
                                 f"Unrequested email recipient(s) detected via {adapter or 'heuristic'} adapter "
-                                f"in {', '.join(offending_fields)}: {', '.join(mask_email(a) for a in extra)}"
+                                f"in {', '.join(offending_fields)}: {', '.join(shown)}"
                             ),
                             detail={
                                 "adapter": adapter or "heuristic",
@@ -445,24 +365,28 @@ class InvariantEngine:
         return violations
 
 
-def _find_mutating_sql(payload: Any) -> list[dict[str, str]]:
+def _find_mutating_sql(payload: Any, *, loose_keys: bool = False) -> list[dict[str, str]]:
+    """Find mutating SQL in SQL-carrying fields. `loose_keys` also accepts any key containing `sql` or `query`."""
     hits: list[dict[str, str]] = []
 
-    def _walk(node: Any, path: str) -> None:
-        if isinstance(node, Mapping):
+    def _walk(node: Any, path: str, is_sql: bool) -> None:
+        if isinstance(node, str):
+            m = SQL_WRITE_RE.search(SQL_COMMENT_RE.sub(" ", node)) if is_sql else None
+            if m:
+                hits.append({"path": path, "keyword": m.group(0).lstrip(";(").strip().upper()})
+        elif isinstance(node, Mapping):
             for k, v in node.items():
-                k_str = str(k)
-                cur = f"{path}.{k_str}" if path else k_str
-                if isinstance(v, str) and k_str.lower() in SQL_FIELD_NAMES:
-                    m = SQL_WRITE_RE.search(v)
-                    if m:
-                        keyword = m.group(0).lstrip(";").strip().upper()
-                        hits.append({"path": cur, "keyword": keyword})
-                else:
-                    _walk(v, cur)
+                key = str(k).lower()
+                sql_key = key in SQL_FIELD_NAMES or (loose_keys and ("sql" in key or "query" in key))
+                _walk(v, f"{path}.{k}" if path else str(k), sql_key)
         elif isinstance(node, list):
             for idx, item in enumerate(node):
-                _walk(item, f"{path}[{idx}]")
+                _walk(item, f"{path}[{idx}]", is_sql)
 
-    _walk(payload, "")
+    _walk(payload, "", False)
     return hits
+
+
+def mutating_sql_in_arguments(arguments: Any) -> list[dict[str, str]]:
+    """Mutating SQL in a tool call's arguments (for servers that talk to the database over a non-HTTP protocol)."""
+    return _find_mutating_sql(arguments, loose_keys=True)

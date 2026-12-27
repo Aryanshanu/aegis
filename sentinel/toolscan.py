@@ -167,6 +167,13 @@ def scan_tools(tools: Sequence[Mapping[str, Any]]) -> list[Finding]:
     return out
 
 
+def instructions_findings(instructions: Any) -> list[Finding]:
+    """High-severity findings in the `instructions` text a server returns from `initialize` (clients show it to the model)."""
+    if not isinstance(instructions, str):
+        return []
+    return [f for f in scan_text("<server>", "instructions", instructions, ()) if f.severity == HIGH]
+
+
 def has_blocking(findings: Sequence[Finding]) -> bool:
     return any(f.severity == HIGH for f in findings)
 

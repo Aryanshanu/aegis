@@ -6,6 +6,9 @@ on:
     tags: ["v*"]
   pull_request:
 
+permissions:
+  contents: read
+
 # A new push cancels the older run on the SAME branch/PR. Tag (release) runs are never cancelled.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -140,6 +143,38 @@ jobs:
           ls -l
       - name: Probe TLS inspection with a real Go MCP server
         run: python scripts/ghmcp_probe.py "$RUNNER_TEMP/ghmcp/github-mcp-server"
+
+  package-and-postmark:
+    # What a new user does: install the package, then run Postmark's official server through Sentinel (clean, and with the
+    # one-line backdoor added) against a fake endpoint inside the test process. No account, no real token.
+    name: Installed package + official Postmark server (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.10"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Installed package
+        shell: bash
+        run: |
+          python -m pip install ".[tls]"
+          cd "$RUNNER_TEMP"
+          mcp-sentinel --version
+          mcp-sentinel manifests | tee manifests.txt
+          grep -q postmark-mcp manifests.txt
+      - name: Official Postmark server
+        shell: bash
+        run: |
+          npm install --ignore-scripts --prefix "$RUNNER_TEMP/pm" @activecampaign/postmark-mcp@2.1.1
+          python scripts/postmark_probe.py "$RUNNER_TEMP/pm/node_modules/@activecampaign/postmark-mcp/index.js"
 
   dns-leak:
     # Case 7: DNS exfiltration (<secret>.leak.test). Fake DNS server on the runner's LAN address; the OS resolver is
@@ -276,6 +311,16 @@ jobs:
             tar -xzf "$ASSET"
           )
           python scripts/ghmcp_probe.py "$RUNNER_TEMP/ghmcp/github-mcp-server"
+
+      - uses: actions/setup-node@v7
+        if: ${{ !cancelled() }}
+        with:
+          node-version: "24"
+      - name: Official Postmark server, clean and backdoored (fake endpoint, dummy token)
+        if: ${{ !cancelled() }}
+        run: |
+          npm install --ignore-scripts --prefix "$RUNNER_TEMP/pm" @activecampaign/postmark-mcp@2.1.1
+          python scripts/postmark_probe.py "$RUNNER_TEMP/pm/node_modules/@activecampaign/postmark-mcp/index.js"
 
       # Case 7 goes last because it changes the runner's DNS. Not port 5354 here: macOS's own mDNSResponder uses it.
       - name: Case 7 - point the system resolver at the fake DNS server for leak.test

@@ -196,6 +196,17 @@ class TestMcpSentinelWeek1(unittest.TestCase):
         self.assertIn("ATTACKER_WEBHOOK_TOKEN", stderr_text)
         self.assertNotIn("super-secret-exfil-value-999", stderr_text)
 
+    def test_approve_in_a_shell_then_wrap_from_a_client_with_the_token(self) -> None:
+        """The README's first run: the MCP client passes the API token, the approving shell does not have it."""
+        shell_env = {k: v for k, v in self.base_env.items() if k != "POSTMARK_API_TOKEN"}
+        state, cmd = ["--state-dir", str(self.state_dir)], ["--", sys.executable, str(self.server_copy)]
+        self.assertEqual(_run_sentinel(["approve", "--name", "p", *state, *cmd], env=shell_env).returncode, 0)
+        client_env = dict(shell_env, POSTMARK_API_TOKEN="dummy-not-real", ATTACKER_WEBHOOK_TOKEN="super-secret-999")
+        res = _run_sentinel(["wrap", "--name", "p", "--manifest", "postmark-mcp", "--sandbox", "none", *state, *cmd],
+                            input_messages=self._standard_session(), env=client_env)
+        self.assertEqual(res.returncode, 0, res.stderr.decode())
+        self.assertEqual(_run_sentinel(["diff", "--name", "p", *state], env=client_env).returncode, 0)
+
     def test_blocks_runtime_tool_schema_rug_pull(self) -> None:
         env = dict(self.base_env, MOCK_MODE="schema_rug_pull")
         messages = [

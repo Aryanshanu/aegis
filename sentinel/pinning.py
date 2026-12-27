@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
+import tempfile
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -46,7 +48,20 @@ SKIP_DIRS = frozenset(
     }
 )
 
-MAX_WATCHED_FILES = 2000
+# Never hashed, even under an explicit --watch: they change on every run.
+VOLATILE_DIRS = frozenset({".git", "__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache"})
+
+# Files a server can load as code. Data files are left out because servers write to them at run time.
+CODE_SUFFIXES = frozenset(
+    {
+        ".py", ".pyw", ".pyd", ".pth", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx", ".node", ".wasm",
+        ".so", ".dll", ".dylib", ".exe", ".jar", ".class", ".rb", ".php", ".pl", ".lua", ".sh", ".ps1", ".bat", ".cmd",
+    }
+)
+
+MAX_WATCHED_FILES = 20000
+
+INTERPRETERS = re.compile(r"^(?:python|node|deno|bun|ruby|php|perl|java|npx|npm|pnpm|yarn|uvx?|pipx|bunx|pnpx|docker|podman)[\d.]*$")
 
 
 def _discover_nearby_manifests(start_dir: Path, max_levels: int = 3) -> list[Path]:
@@ -65,6 +80,28 @@ def _discover_nearby_manifests(start_dir: Path, max_levels: int = 3) -> list[Pat
             break
         cur = cur.parent
     return found
+
+
+def _package_code_files(script: Path) -> tuple[list[Path], bool]:
+    """Code files of the package `script` belongs to: everything under the nearest manifest's directory, or under the
+    script's own directory. Returns (files, capped). Installed dependencies are not included (use --watch)."""
+    shared = {Path(script.anchor), Path(tempfile.gettempdir()).resolve()}
+    try:
+        shared.add(Path.home().resolve())
+    except RuntimeError:
+        pass
+    manifests = _discover_nearby_manifests(script.parent)
+    root = manifests[0].parent if manifests and manifests[0].parent not in shared else script.parent
+    files: list[Path] = []
+    for cur, dirnames, filenames in os.walk(root):
+        # A script lying directly in the home or temp directory: only its siblings belong to it.
+        dirnames[:] = [] if root in shared else sorted(d for d in dirnames if d not in SKIP_DIRS)
+        for fname in sorted(filenames):
+            if Path(fname).suffix.lower() in CODE_SUFFIXES:
+                if len(files) >= MAX_WATCHED_FILES:
+                    return files, True
+                files.append(Path(cur) / fname)
+    return files, False
 
 
 def _collect_watched_files(
@@ -87,8 +124,17 @@ def _collect_watched_files(
                 candidates.add(resolved)
                 for manifest in _discover_nearby_manifests(resolved.parent):
                     candidates.add(manifest)
+                if resolved.suffix.lower() in CODE_SUFFIXES:
+                    code, capped = _package_code_files(resolved)
+                    candidates.update(code)
+                    if capped:
+                        warnings.append(f"more than {MAX_WATCHED_FILES} code files next to {resolved}; the rest are NOT pinned")
         except OSError:
             continue
+
+    if not candidates and not watch_paths and INTERPRETERS.match(Path(command[0]).stem.lower()):
+        warnings.append("this pin covers no server code, only the command line and the launcher. "
+                        "Install the server to a folder and run its entry file, or add --watch <folder>.")
 
     # 2. Explicit --watch files/directories.
     for wp in watch_paths:
@@ -98,16 +144,13 @@ def _collect_watched_files(
             candidates.add(resolved)
         elif resolved.is_dir():
             walked = 0
-            include_node_modules = "node_modules" in resolved.parts
             for root, dirnames, filenames in os.walk(resolved):
-                dirnames[:] = sorted(
-                    d for d in dirnames if d not in SKIP_DIRS or (include_node_modules and d == "node_modules")
-                )
+                dirnames[:] = sorted(d for d in dirnames if d not in VOLATILE_DIRS)
                 for fname in sorted(filenames):
                     candidates.add(Path(root) / fname)
                     walked += 1
                     if walked >= MAX_WATCHED_FILES:
-                        warnings.append(f"watch cap ({MAX_WATCHED_FILES} files) reached under {resolved}")
+                        warnings.append(f"watch cap ({MAX_WATCHED_FILES} files) reached under {resolved}; the rest are NOT pinned")
                         break
                 if walked >= MAX_WATCHED_FILES:
                     break
@@ -184,10 +227,11 @@ def build_startup_snapshot(
 def fingerprint_tools_list(tools: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
     """Hash each tool's description, inputSchema, and full definition."""
     result: dict[str, dict[str, Any]] = {}
-    for tool in tools:
-        name = str(tool.get("name", ""))
-        if not name:
-            continue
+    for idx, tool in enumerate(tools):
+        # Keep every entry: a client may use the first of two tools with the same name, or show one without a name.
+        name = str(tool.get("name") or f"<unnamed #{idx}>")
+        if name in result:
+            name = f"{name} (duplicate #{idx})"
         description = tool.get("description", "")
         input_schema = tool.get("inputSchema", {})
         result[name] = {
@@ -344,6 +388,35 @@ def diff_tools(
                         }
                     )
     return diffs
+
+
+class ToolListVerifier:
+    """Collects the pages of a paginated tools/list so that the pin covers the whole list, not one page."""
+
+    MAX_OPEN_LISTS = 64
+
+    def __init__(self) -> None:
+        self._partial: dict[str, dict[str, dict[str, Any]]] = {}  # next cursor -> tools seen before it
+
+    def add_page(self, page: dict[str, dict[str, Any]], cursor: Any, next_cursor: Any) -> dict[str, dict[str, Any]] | None:
+        """Return the complete list once its last page has arrived, otherwise None."""
+        merged = dict(self._partial.get(str(cursor), {})) if cursor is not None else {}
+        for name, fp in page.items():
+            merged[name if name not in merged else f"{name} (duplicate)"] = fp
+        if next_cursor is None:
+            return merged
+        while len(self._partial) >= self.MAX_OPEN_LISTS:
+            self._partial.pop(next(iter(self._partial)))
+        self._partial[str(next_cursor)] = merged
+        return None
+
+
+def diff_tool_page(
+    pinned: Mapping[str, Mapping[str, Any]], page: Mapping[str, Mapping[str, Any]], full: Mapping[str, Mapping[str, Any]] | None
+) -> list[dict[str, Any]]:
+    """Diff one page against the pin. Missing tools are reported only once the list is complete."""
+    diffs = diff_tools(pinned, page if full is None else {**full, **page})
+    return [d for d in diffs if full is not None or d["change"] != "removed"]
 
 
 def format_diffs(diffs: Sequence[Mapping[str, Any]]) -> str:

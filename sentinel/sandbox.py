@@ -10,9 +10,11 @@ Backends:
 
 from __future__ import annotations
 
+import functools
 import os
 import platform
 import shutil
+import subprocess
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -57,8 +59,30 @@ class WrappedExecution:
                 pass
 
 
+# Local services reachable through Unix sockets. A read-only bind does not stop connecting to them, and several can
+# start processes outside the sandbox (Docker, the user's systemd and D-Bus session).
+_ESCAPE_SOCKETS = ("/run/user", "/run/dbus", "/run/docker.sock", "/run/podman", "/run/containerd", "/run/snapd.socket")
+
+
 def _sb_escape(value: str) -> str:
     return value.replace("\\", "\\\\").replace('"', '\\"')
+
+
+@functools.lru_cache(maxsize=None)
+def _startup_error(*argv: str) -> str | None:
+    """Run a sandbox tool once around `true`. Being installed is not enough: many systems (Ubuntu 24.04+, containers)
+    forbid the user namespaces these tools need."""
+    try:
+        done = subprocess.run([*argv, "true"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.PIPE, timeout=10)
+    except subprocess.TimeoutExpired:
+        return "it hung"
+    except OSError as exc:
+        return str(exc)
+    if done.returncode == 0:
+        return None
+    lines = done.stderr.decode("utf-8", "replace").strip().splitlines()
+    return lines[-1][:200] if lines else f"exit code {done.returncode}"
 
 
 def detect_sandbox_status(
@@ -107,6 +131,23 @@ def detect_sandbox_status(
         exe = which_fn("bwrap")
         if exe:
             pasta_exe = which_fn("pasta")
+            broken = None
+            if which_fn is shutil.which:  # a real system, not a unit test
+                broken = _startup_error(exe, "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev", "--unshare-pid", "--")
+                if broken is None and pasta_exe:
+                    broken = _startup_error(pasta_exe, "-t", "none", "-u", "none", "-U", "none", "-T", "none", "--")
+            if broken is not None:
+                return SandboxStatus(
+                    backend="bwrap",
+                    available=False,
+                    fs_isolation="none",
+                    net_isolation="none",
+                    os_name=sys_os,
+                    notes=(
+                        f"bubblewrap/pasta is installed but cannot start here ({broken}). On Ubuntu 24.04+ allow "
+                        "unprivileged user namespaces for it (see README), or pass --sandbox none to run without a sandbox."
+                    ),
+                )
             if pasta_exe:
                 return SandboxStatus(
                     backend="bwrap",
@@ -284,8 +325,8 @@ def build_bwrap_command(
         elif str(wp) == "/tmp":
             bwrap_argv.extend(["--tmpfs", "/tmp"])
 
-    # Mask sensitive credential paths & Sentinel's own state dir.
-    for dp in deny_paths:
+    # Mask sensitive credential paths, Sentinel's own state dir, and sockets of services outside the sandbox.
+    for dp in [*deny_paths, *(Path(p) for p in _ESCAPE_SOCKETS)]:
         if dp.exists():
             if dp.is_dir():
                 bwrap_argv.extend(["--tmpfs", str(dp)])
@@ -458,7 +499,8 @@ def wrap_command_with_sandbox(
             warnings=["Docker fallback active; add container egress firewall rules for hard non-proxy socket denial."],
         )
 
-    if require_sandbox:
+    # An installed sandbox that cannot start is an error, not a reason to continue quietly without one.
+    if require_sandbox or status.backend == "bwrap":
         raise SandboxUnavailableError(status.notes)
 
     return WrappedExecution(

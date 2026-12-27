@@ -25,7 +25,8 @@ from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from .broker import BrokerRule, CredentialBroker
-from .pinning import PinStore, diff_tools, fingerprint_tools_list, format_diffs
+from .localhttp import is_local_request
+from .pinning import PinStore, ToolListVerifier, diff_tool_page, fingerprint_tools_list, format_diffs
 from .proxy import JSONRPC_SCHEMA_DRIFT_CODE
 from .recorder import FlightRecorder, utc_now_iso
 from .toolscan import poison_gate
@@ -85,6 +86,7 @@ class RemoteMcpGateway:
             "upstream_url": self.upstream_url,
             "tools": None,
         }
+        self._tool_pages = ToolListVerifier()
         self._server: socketserver.ThreadingTCPServer | None = None
         self._thread: threading.Thread | None = None
         self.port: int = listen_port
@@ -150,6 +152,8 @@ class RemoteMcpGateway:
             conn.close()
 
     def _target_path(self, path: str) -> str:
+        if path in {"", "/"} and self.upstream_base_path:
+            return self.upstream_base_path
         target_path = f"{self.upstream_base_path}{path}" if path.startswith("/") else f"{self.upstream_base_path}/{path}"
         return target_path or "/"
 
@@ -162,24 +166,27 @@ class RemoteMcpGateway:
         msg_id: Any,
         t0: int,
         t_resp: int,
-    ) -> dict[str, Any] | None:
-        """Inspect a decoded JSON-RPC response dict (from plain JSON or an SSE `data:` frame).
+        cursor: Any = None,
+    ) -> Any:
+        """Inspect a decoded JSON-RPC response or batch (from plain JSON or an SSE `data:` frame).
 
-        Returns a replacement JSON-RPC error dict when blocked, otherwise None.
+        Returns a replacement when blocked, otherwise None.
         """
+        if isinstance(resp_msg, list):
+            checked = [self._inspect_response_message(m, method=method, tool_name=tool_name, msg_id=msg_id, t0=t0,
+                                                      t_resp=t_resp, cursor=cursor) for m in resp_msg]
+            if not any(checked):
+                return None
+            return [new or old for new, old in zip(checked, resp_msg)]
         if not isinstance(resp_msg, dict):
             return None
 
         # Derive method/id hints for unsolicited or GET-streamed SSE frames if absent.
         eff_id = resp_msg.get("id", msg_id)
-        if method == "tools/list" and isinstance(resp_msg.get("result"), dict):
-            tools = resp_msg["result"].get("tools")
-            if isinstance(tools, list):
-                return self._verify_or_pin_remote_tools(eff_id, tools)
-
-        # Also catch unexpected tools/list-shaped payloads arriving over GET SSE streams.
-        if not method and isinstance(resp_msg.get("result"), dict) and isinstance(resp_msg["result"].get("tools"), list):
-            return self._verify_or_pin_remote_tools(eff_id, resp_msg["result"]["tools"])
+        # A tool list is verified wherever it turns up: as the answer to tools/list, in a batch, or on a GET stream.
+        result = resp_msg.get("result")
+        if method != "tools/call" and isinstance(result, dict) and isinstance(result.get("tools"), list):
+            return self._verify_or_pin_remote_tools(eff_id, result["tools"], cursor, result.get("nextCursor"))
 
         if method == "tools/call" or (not method and ("result" in resp_msg or "error" in resp_msg)):
             res_body = resp_msg.get("error") if "error" in resp_msg else resp_msg.get("result")
@@ -208,6 +215,7 @@ class RemoteMcpGateway:
         tool_name: str | None,
         msg_id: Any,
         t0: int,
+        cursor: Any = None,
     ) -> None:
         """Forward an SSE stream frame-by-frame while inspecting every `data:` JSON event."""
         try:
@@ -215,6 +223,7 @@ class RemoteMcpGateway:
             handler.send_header("Content-Type", "text/event-stream")
             handler.send_header("Cache-Control", "no-cache")
             handler.send_header("Connection", "close")
+            self._forward_session_headers(handler, resp)
             handler.send_header("X-MCP-Sentinel-Gateway", self.server_name)
             handler.end_headers()
 
@@ -238,11 +247,15 @@ class RemoteMcpGateway:
                                 msg_id=msg_id,
                                 t0=t0,
                                 t_resp=t_resp,
+                                cursor=cursor,
                             )
                             if blocked is not None:
                                 out_chunk = f"event: message\ndata: {json.dumps(blocked, separators=(',', ':'))}\n\n".encode("utf-8")
                         except json.JSONDecodeError:
-                            self._scan_payload(raw_data, direction="remote_to_client", tool_name=tool_name, msg_id=msg_id)
+                            # The legacy HTTP+SSE transport sends its POST address as a plain `endpoint` event.
+                            if not any(ln.replace(b" ", b"").strip() == b"event:endpoint" for ln in event_lines):
+                                self._drop_unreadable(msg_id)
+                                out_chunk = b""
                 handler.wfile.write(out_chunk)
                 handler.wfile.flush()
                 event_lines.clear()
@@ -264,16 +277,33 @@ class RemoteMcpGateway:
         finally:
             conn.close()
 
-    def _verify_or_pin_remote_tools(self, msg_id: Any, tools: list[Any]) -> dict[str, Any] | None:
+    def _drop_unreadable(self, msg_id: Any) -> None:
+        self.recorder.record("server_message_dropped", mode="remote", rpc_id=msg_id, blocked=True,
+                             summary="response is not valid UTF-8 JSON")
+        _err(f"DROPPED unreadable response from '{self.server_name}'")
+
+    @staticmethod
+    def _forward_session_headers(handler: http.server.BaseHTTPRequestHandler, resp: http.client.HTTPResponse) -> None:
+        for name in ("Mcp-Session-Id", "WWW-Authenticate"):
+            value = resp.getheader(name)
+            if value:
+                handler.send_header(name, value)
+
+    def _verify_or_pin_remote_tools(
+        self, msg_id: Any, tools: list[Any], cursor: Any = None, next_cursor: Any = None
+    ) -> dict[str, Any] | None:
         valid_tools = [t for t in tools if isinstance(t, dict)]
-        actual_fp = fingerprint_tools_list(valid_tools)
+        page_fp = fingerprint_tools_list(valid_tools)
         with self._lock:
+            actual_fp = self._tool_pages.add_page(page_fp, cursor, next_cursor)
             pinned_tools = self._pin.get("tools")
             if pinned_tools is None:
                 gate = poison_gate(valid_tools, server_name=self.server_name, recorder=self.recorder,
                                    warn_only=self.warn_only, msg_id=msg_id, mode="remote")
                 if gate is not None:
                     return gate
+                if actual_fp is None:
+                    return None  # more pages to come: pin once the list is complete
                 self._pin["tools"] = actual_fp
                 self.pin_store.save(self.server_name, self._pin)
                 self.recorder.record(
@@ -284,7 +314,7 @@ class RemoteMcpGateway:
                 )
                 return None
 
-        diffs = diff_tools(pinned_tools, actual_fp)
+        diffs = diff_tool_page(pinned_tools, page_fp, actual_fp)
         if not diffs:
             return None
 
@@ -350,6 +380,8 @@ class RemoteMcpGateway:
 
         method = str(req_msg.get("method", "")) if req_msg else ""
         msg_id = req_msg.get("id") if req_msg else None
+        req_params = req_msg.get("params") if req_msg else None
+        cursor = req_params.get("cursor") if isinstance(req_params, dict) else None
         tool_name: str | None = None
         if req_msg and method == "tools/call" and isinstance(req_msg.get("params"), dict):
             raw_tool = req_msg["params"].get("name")
@@ -378,6 +410,7 @@ class RemoteMcpGateway:
                 tool_name=tool_name,
                 msg_id=msg_id,
                 t0=t0,
+                cursor=cursor,
             )
             return
 
@@ -398,24 +431,29 @@ class RemoteMcpGateway:
                 msg_id=msg_id,
                 t0=t0,
                 t_resp=t_resp,
+                cursor=cursor,
             )
             if blocked is not None:
                 status = 200
                 out_ct = "application/json"
                 resp_body = json.dumps(blocked, separators=(",", ":")).encode("utf-8")
         except (UnicodeDecodeError, json.JSONDecodeError):
-            pass
+            if status < 300 and resp_body:
+                self._drop_unreadable(msg_id)
+                status, out_ct, resp_body = 502, "text/plain", b"MCP Sentinel dropped an unreadable response"
 
         handler.send_response(status)
         handler.send_header("Content-Type", out_ct)
         handler.send_header("Content-Length", str(len(resp_body)))
+        self._forward_session_headers(handler, resp)
         handler.send_header("X-MCP-Sentinel-Gateway", self.server_name)
         handler.end_headers()
         handler.wfile.write(resp_body)
 
-    def _handle_get(self, handler: http.server.BaseHTTPRequestHandler, path: str, headers: Mapping[str, str]) -> None:
+    def _handle_get(self, handler: http.server.BaseHTTPRequestHandler, path: str, headers: Mapping[str, str],
+                    http_method: str = "GET") -> None:
         t0 = time.perf_counter_ns()
-        conn, resp = self._open_upstream("GET", self._target_path(path), headers, None)
+        conn, resp = self._open_upstream(http_method, self._target_path(path), headers, None)
         content_type = (resp.getheader("Content-Type") or "").lower()
         if "text/event-stream" in content_type:
             self._stream_sse_response(
@@ -437,6 +475,7 @@ class RemoteMcpGateway:
         handler.send_response(status)
         handler.send_header("Content-Type", out_ct)
         handler.send_header("Content-Length", str(len(resp_body)))
+        self._forward_session_headers(handler, resp)
         handler.send_header("X-MCP-Sentinel-Gateway", self.server_name)
         handler.end_headers()
         handler.wfile.write(resp_body)
@@ -445,12 +484,27 @@ class RemoteMcpGateway:
         gateway = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
+            def _refuse_foreign(self) -> bool:
+                # The gateway adds the user's real credential, so a web page must not be able to call it.
+                if is_local_request(self.headers, gateway.listen_host):
+                    return False
+                self.send_error(403, "cross-site request refused")
+                return True
+
             def do_POST(self) -> None:  # noqa: N802
+                if self._refuse_foreign():
+                    return
                 length = int(self.headers.get("Content-Length", "0"))
                 body = self.rfile.read(length) if length else b""
                 gateway._handle_post(self, self.path, dict(self.headers), body)
 
+            def do_DELETE(self) -> None:  # noqa: N802  (ends a Streamable HTTP session)
+                if not self._refuse_foreign():
+                    gateway._handle_get(self, self.path, dict(self.headers), http_method="DELETE")
+
             def do_GET(self) -> None:  # noqa: N802
+                if self._refuse_foreign():
+                    return
                 gateway._handle_get(self, self.path, dict(self.headers))
 
             def log_message(self, format: str, *args) -> None:  # noqa: A002

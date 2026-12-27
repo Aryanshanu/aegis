@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "name": "postgres-readonly-mcp",
-  "description": "Read-only database MCP server manifest. Enforces sql_readonly_guard, denies arbitrary outbound internet hosts, and protects local credential files.",
+  "description": "Read-only database MCP server manifest. Refuses tool calls whose SQL arguments modify data, allows no HTTP hosts, and masks local credential files. Under a hard-network sandbox only a database on a Unix socket is reachable.",
   "egress": {
     "allow_hosts": [],
     "tls_inspect": true,

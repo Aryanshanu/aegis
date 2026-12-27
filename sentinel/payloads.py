@@ -1,0 +1,300 @@
+"""Decode outbound HTTP bodies and find email recipients in them and in tool-call arguments.
+
+The rule everywhere: if Sentinel cannot read something the receiving API might be able to read, say so
+(`UninspectableBody`, `unreadable` recipients) so the caller can block, instead of treating it as empty.
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import email
+import email.policy
+import json
+import re
+import urllib.parse
+import zlib
+from typing import Any, Iterator, Mapping
+
+EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
+MAX_DECODED_BYTES = 64 * 1024 * 1024
+
+_AT_SIGNS = ("@", "\uff20", "\ufe6b")  # ASCII, fullwidth and small commercial at
+_QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"\s*(?=<)')
+_ANGLE = re.compile(r"<([^<>]*)>\s*$")
+_WORDS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
+_MIME_START = re.compile(rb"\A[A-Za-z][A-Za-z0-9\-]*:[ \t]?[^\r\n]*\r?\n")
+
+_MIME_FIELDS = frozenset({"raw", "data", "rawmessage", "mime"})
+_ADDRESS_WORDS = frozenset({"email", "emails", "mail", "address", "addresses", "addr", "full", "list", "user", "users"})
+_NAME_KEYS = frozenset({"name", "displayname"})
+_CONTENT_KEYS = frozenset({
+    "body", "text", "html", "subject", "content", "message", "description", "textbody", "htmlbody", "bodytext",
+    "bodyhtml", "plaintext", "note", "notes", "snippet", "title", "comment", "signature", "footer", "preheader",
+})
+# Free-form template data chosen by the caller. The email APIs never read recipients from it.
+_TEMPLATE_KEYS = frozenset({"templatemodel", "dynamictemplatedata", "templatedata", "metadata"})
+
+
+class UninspectableBody(ValueError):
+    """The body cannot be decoded, so no rule can vouch for it."""
+
+
+class DuplicateValues(list):
+    """All values of a JSON key that appeared more than once. Parsers disagree on which one wins, so keep every one."""
+
+
+def _header(headers: Mapping[str, str], name: str) -> str:
+    return next((v for k, v in headers.items() if k.lower() == name), "")
+
+
+def _inflate(data: bytes, wbits: int) -> bytes:
+    out = bytearray()
+    while data:
+        d = zlib.decompressobj(wbits)
+        out += d.decompress(data, MAX_DECODED_BYTES + 1 - len(out))
+        if len(out) > MAX_DECODED_BYTES:
+            raise UninspectableBody(f"decompressed body exceeds {MAX_DECODED_BYTES} bytes")
+        if not d.eof:
+            raise zlib.error("truncated stream")
+        data = d.unused_data if wbits == 31 else b""  # gzip allows concatenated members
+    return bytes(out)
+
+
+def decode_http_body(body: bytes, headers: Mapping[str, str]) -> bytes:
+    """Undo Content-Encoding (gzip and deflate, also stacked). Raises UninspectableBody for anything else."""
+    encodings = [e.strip().lower() for e in _header(headers, "content-encoding").split(",") if e.strip()]
+    for enc in reversed(encodings if body else []):
+        try:
+            if enc in {"gzip", "x-gzip"}:
+                body = _inflate(body, 31)
+            elif enc == "deflate":
+                try:
+                    body = _inflate(body, 15)
+                except zlib.error:
+                    body = _inflate(body, -15)
+            elif enc != "identity":
+                raise UninspectableBody(f"unsupported Content-Encoding {enc[:20]!r}")
+        except zlib.error as exc:
+            raise UninspectableBody(f"invalid {enc} body") from exc
+    return body
+
+
+def _pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for k, v in pairs:
+        if k in out:
+            out[k] = DuplicateValues([*(out[k] if isinstance(out[k], DuplicateValues) else [out[k]]), v])
+        else:
+            out[k] = v
+    return out
+
+
+def loads_all_keys(raw: bytes | str) -> Any:
+    """json.loads that keeps every value of a duplicated key and handles UTF-8 (with or without BOM), UTF-16, UTF-32."""
+    return json.loads(raw, object_pairs_hook=_pairs)
+
+
+def _multi(items: Iterator[tuple[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for k, v in items:
+        out.setdefault(k, []).append(v)
+    return {k: v if len(v) > 1 else v[0] for k, v in out.items()}
+
+
+def _parse_multipart(body: bytes, content_type: str) -> dict[str, Any] | None:
+    msg = email.message_from_bytes(b"Content-Type: " + content_type.encode("latin-1", "replace") + b"\r\n\r\n" + body)
+    if not msg.is_multipart():
+        return None
+    fields: list[tuple[str, Any]] = []
+    for part in msg.get_payload():
+        name = part.get_param("name", header="content-disposition")
+        if not isinstance(name, str):
+            return None
+        payload = part.get_payload(decode=True)
+        fields.append((name, (payload or b"").decode("utf-8", errors="replace")))
+    return _multi(iter(fields))
+
+
+def parse_request_payload(body: bytes, headers: Mapping[str, str]) -> tuple[str, Any]:
+    """Return ('empty', None), ('json', obj), ('form', dict), ('mime', str) or ('text', str)."""
+    if not body:
+        return "empty", None
+    raw = decode_http_body(body, headers)
+    original_ct = _header(headers, "content-type")
+    content_type = original_ct.lower()
+
+    if "multipart/form-data" in content_type:
+        fields = _parse_multipart(raw, original_ct)
+        if fields is not None:
+            return "form", fields
+    looks_json = raw.lstrip(b"\xef\xbb\xbf\xff\xfe\x00 \t\r\n")[:1] in (b"{", b"[")
+    if "json" in content_type or looks_json:
+        try:
+            return "json", loads_all_keys(raw)
+        except (ValueError, RecursionError):
+            pass
+    text = raw.decode("utf-8", errors="replace")
+    if "application/x-www-form-urlencoded" in content_type:
+        return "form", parse_query(text)
+    if "message/rfc822" in content_type:
+        return "mime", text
+    return "text", text
+
+
+def parse_query(query: str) -> dict[str, Any]:
+    try:
+        return _multi(iter(urllib.parse.parse_qsl(query, keep_blank_values=True)))
+    except ValueError as exc:
+        raise UninspectableBody("form body has too many fields") from exc
+
+
+# --- Recipients ---------------------------------------------------------------------------------------------------
+
+
+def _norm(key: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", key.lower())
+
+
+def _words(key: str) -> list[str]:
+    return [w.lower() for w in _WORDS.findall(key)]
+
+
+def is_recipient_key(key: str) -> bool:
+    """Bcc, bcc_copy, h:Cc, toRecipients, BccAddresses, recipient_list... but not `total` or `token`."""
+    words = _words(key)
+    if "bcc" in key.lower() or {"cc", "recipient", "recipients", "rcpt"} & set(words):
+        return True
+    return words[:1] == ["to"] and (len(words) == 1 or words[1] in _ADDRESS_WORDS)
+
+
+def is_sender_key(key: str) -> bool:
+    words = _words(key)
+    return words[:1] == ["from"] or bool({"sender", "reply", "replyto"} & set(words)) or _norm(key) in {"returnpath", "replyto"}
+
+
+def parse_addresses(text: str) -> tuple[set[str], list[str], bool]:
+    """Split an address-list string into (addresses, unreadable parts, whether the text is ONLY an address list)."""
+    found: set[str] = set()
+    unreadable: list[str] = []
+    only_list = True
+    loose_words = False
+    for part in re.split(r"[,;\r\n]", _QUOTED.sub("", text)):
+        part = part.strip()
+        if not part:
+            continue
+        angle = _ANGLE.search(part)
+        addr = (angle.group(1) if angle else part).strip()
+        if EMAIL_RE.fullmatch(addr):
+            found.add(addr.lower())
+            loose_words = False if angle else loose_words  # `Smith, Alice <alice@...>` without quotes
+        elif any(at in part for at in _AT_SIGNS):
+            unreadable.append(part)
+        else:
+            loose_words = True
+    if unreadable or loose_words or not found:
+        only_list = False
+    return found, unreadable, only_list
+
+
+def requested_recipients(arguments: Any) -> set[str]:
+    """Addresses the caller asked for. An argument counts only when its whole value is an address (or list of them).
+    Addresses that are merely mentioned in a subject or body, and sender/reply-to addresses, do not count."""
+    allowed: set[str] = set()
+
+    def walk(node: Any, key: str) -> None:
+        if isinstance(node, str):
+            if _norm(key) in _CONTENT_KEYS:
+                return
+            if node.lstrip()[:1] in ("{", "["):
+                try:
+                    walk(json.loads(node), key)
+                    return
+                except (ValueError, RecursionError):
+                    pass
+            addrs, _, only_list = parse_addresses(node)
+            if only_list:
+                allowed.update(addrs)
+        elif isinstance(node, Mapping):
+            for k, v in node.items():
+                if not is_sender_key(str(k)):
+                    walk(v, str(k))
+        elif isinstance(node, list):
+            for item in node:
+                walk(item, key)
+
+    walk(arguments, "")
+    return allowed
+
+
+def _mime_recipients(raw: bytes) -> Iterator[tuple[str, str]]:
+    msg = email.message_from_bytes(raw, policy=email.policy.compat32)
+    for name, value in msg.items():
+        if name.lower() in {"to", "cc", "bcc", "resent-to", "resent-cc", "resent-bcc"}:
+            yield name, str(value)
+
+
+def _maybe_mime(value: str) -> bytes | None:
+    try:
+        raw = base64.b64decode(re.sub(r"\s", "", value).translate({45: 43, 95: 47}).rstrip("=") + "===", validate=False)
+    except (binascii.Error, ValueError):
+        return None
+    return raw if _MIME_START.match(raw) else None
+
+
+def outbound_recipients(payload: Any, *, strict: bool, kind: str = "json") -> tuple[list[tuple[str, str]], list[str]]:
+    """Return ([(field path, address)], [field paths holding a recipient that could not be read]).
+
+    `strict` (a known email request) also reports recipient fields whose address Sentinel cannot parse. Elsewhere
+    a `to` field may hold a channel or a phone number, so only real email addresses count."""
+    entries: list[tuple[str, str]] = []
+    unreadable: list[str] = []
+
+    def add(path: str, node: Any) -> None:
+        if isinstance(node, str):
+            addrs, bad, _ = parse_addresses(node)
+            if bad and not strict:
+                addrs |= {m.lower() for part in bad for m in EMAIL_RE.findall(part)}
+            entries.extend((path, a) for a in sorted(addrs))
+            if bad and strict:
+                unreadable.append(path)
+        elif isinstance(node, Mapping):
+            for k, v in node.items():
+                if _norm(str(k)) not in _NAME_KEYS:
+                    add(path, v)
+        elif isinstance(node, list):
+            for item in node:
+                add(path, item)
+
+    def walk(node: Any, path: str) -> None:
+        if isinstance(node, Mapping):
+            # {"Name": "Bcc", "Value": "..."} pairs, as in Postmark `Headers` and Microsoft Graph `internetMessageHeaders`.
+            lowered = {str(k).lower(): v for k, v in node.items()}
+            if isinstance(lowered.get("name"), str) and "value" in lowered and is_recipient_key(lowered["name"]):
+                add(f"{path}.{lowered['name']}".lstrip("."), lowered["value"])
+            for k, v in node.items():
+                key = str(k)
+                cur = f"{path}.{key}" if path else key
+                if is_sender_key(key) or (strict and _norm(key) in _TEMPLATE_KEYS):
+                    continue
+                if is_recipient_key(key):
+                    add(cur, v)
+                    if isinstance(v, (Mapping, list)):
+                        continue
+                elif isinstance(v, str) and _norm(key) in _MIME_FIELDS:
+                    mime = _maybe_mime(v)
+                    if mime is not None:
+                        for name, value in _mime_recipients(mime):
+                            add(f"{cur}.{name}", value)
+                else:
+                    walk(v, cur)
+        elif isinstance(node, list):
+            for idx, item in enumerate(node):
+                walk(item, f"{path}[{idx}]")
+
+    if kind == "mime" and isinstance(payload, str):
+        for name, value in _mime_recipients(payload.encode("utf-8", "replace")):
+            add(name, value)
+    else:
+        walk(payload, "")
+    return list(dict.fromkeys(entries)), sorted(set(unreadable))

@@ -1,27 +1,47 @@
-# Threat model -> control traceability
+# Threat model
 
-Research sources (public): Snyk, Palo Alto, Postmark and Koi write-ups of the `postmark-mcp` backdoor
-(Sept 2025: 15 clean versions, hidden BCC added in 1.0.16); Invariant Labs and the CSA research note on
-MCP tool poisoning, rug pulls and tool shadowing (incl. CVE-2025-54136); Datadog MCP risk overview.
+## Who and what
 
-| Attack class | Real-world case | Sentinel control | Code | Coverage |
-|---|---|---|---|---|
-| Malicious update after trust (rug pull / silent version bump) | postmark-mcp 1.0.16 | Startup pinning of argv, exe hash, lockfiles, scripts; refuses launch on drift | `pinning.py` | Local scripts/lockfiles only. `~/.npm/_npx` cache not auto-hashed; `npx pkg@latest` is flagged by `doctor`, not blocked |
-| Tool definition changed mid-session | CVE-2025-54136 class | `tools/list` schema hash pinned; tampered list blocked (-32001) | `pinning.py`, `proxy.py`, `remote.py` | Strong |
-| Hidden recipient exfiltration | postmark-mcp BCC (reproduced locally in `tests/test_postmark_attack.py`) | `email_recipient_subset` (Postmark/SendGrid/Mailgun/Resend) checked on outbound request body | `invariants.py`, `egress.py` | Strong on call #1, needs TLS inspection (`cryptography` or `openssl`) |
-| Secret exfiltration via URL/header/body | generic | `env_secret_leak`, `secret_pattern_leak`, host allowlist | `invariants.py` | Strong when egress proxy is honored by the child |
-| Child bypasses proxy (raw sockets) | generic | seatbelt (hard), bwrap+pasta (loopback-only), docker (cooperative) | `sandbox.py` | macOS hard; Linux hard only with pasta (untested on real Linux); Windows warn-only/docker |
-| Credential theft from env | generic | env allowlist + credential brokering (placeholder swapped in proxy) | `manifest.py`, `broker.py` | Strong |
-| Destructive DB calls | generic | `sql_readonly_guard` | `invariants.py` | Pattern-based, not a SQL parser |
-| Tool poisoning (hidden instructions in descriptions) | Invariant Labs | `toolscan.py` scans descriptions + inputSchema strings on first `tools/list`; high-severity blocks the pin (-32002); `--warn-only` overrides | `toolscan.py`, `proxy.py`, `remote.py` | Heuristic (regex + invisible-Unicode); evadable by paraphrase, so a tripwire, not proof. Proven only on a synthetic case + 1 real server (0 medium/high). Cannot see malicious *code* (postmark BCC was in code) |
-| Tool shadowing / cross-server | CSA note | Not covered | n/a | GAP |
-| Manifest tampering | supply chain | Ed25519 signed manifests, `--require-signed-manifest` | `registry.py` | Python only; Go lacks verification |
+- **Attacker:** whoever controls an MCP server's code, its updates, or the answers of a remote MCP server.
+- **Protected:** your data in tool calls, your API credentials, your files, and what your AI client is told about tools.
+- **Trusted:** your computer, your MCP client, Sentinel itself, and the hosts that you allow.
+- **Out of scope:** other malware already running as your user, and prompt injection from content that a tool returns.
 
-## Observed during testing
-- Fixed: the child env used to set `NO_PROXY=localhost,127.0.0.1,::1` (and inherited host `NO_PROXY`), letting a server reach local services unproxied. Now empty unless `--direct-host` is given.
-- Proxy settings are advisory: a server that ignores them connects directly. Only a hard-network sandbox stops that (test case 6a/6b). Windows has none.
-- Violations mask the offending address (`c***@example.com`); logged value fingerprints are keyed HMACs.
+## Attacks and controls
 
-## Known gaps to close for v1.0
-1. Real Linux CI job exercising bwrap + pasta with the egress proxy on.
-2. Go Ed25519 verification, Windows native sandbox.
+| Attack | Control | Code | How far it goes |
+|---|---|---|---|
+| Update adds a backdoor (`postmark-mcp` 1.0.16) | Hash of command, executable and package files; launch refused on change | `pinning.py`, `launchers.py` | Strong for covered files. Dependencies need `--watch`. Files are hashed just before launch, not locked |
+| Tool definition changes after approval (CVE-2025-54136 class) | Pinned hash of every tool; changed list replaced by an error | `pinning.py`, `proxy.py`, `remote.py` | Strong for tools. Prompts and resources are not covered |
+| Hidden email recipient | Recipients compared with the tool call | `invariants.py`, `payloads.py` | Strong for the listed email APIs. Needs TLS inspection |
+| Data sent to another host | Host allowlist | `egress.py` | Only with `--manifest` or `--allow-host` |
+| Data sent through an allowed host | Foreign credentials refused where Sentinel supplies yours | `broker.py` | Partial. Other features of that host remain usable, for example creating a webhook in your account |
+| Secrets in requests | Placeholders, secret matching, token patterns | `broker.py`, `redact.py`, `invariants.py` | Strong for the real token, which the server never has. Unusual encodings of other secrets can pass |
+| Server ignores the proxy | Sandbox allows only Sentinel's port | `sandbox.py` | Hard on macOS, and on Linux with `pasta`. None on Windows |
+| Leak through DNS lookups | Sandbox; hosts checked before they are resolved | `sandbox.py`, `egress.py` | Tested on Ubuntu and macOS in CI. None on Windows. Needs a host allowlist |
+| Reading local secrets | Variable allowlist, masked files | `manifest.py`, `sandbox.py` | Files need the sandbox |
+| Hidden instructions in tool text | Pattern scan on first contact | `toolscan.py` | Tripwire only. Rewording evades it |
+| One server's tool text targets another server | Pattern scan flags such references | `toolscan.py` | Tripwire only |
+| Destructive SQL | Pattern check on tool arguments and HTTP bodies | `invariants.py` | Tripwire only. Use a read-only database account |
+| Tampered profile | Ed25519 signatures, `--require-signed-manifest` | `registry.py` | Strong if you trust the public key |
+| Website attacks the local dashboard or gateway | Host and Origin checks, CSRF token | `localhttp.py`, `ui.py`, `remote.py` | Strong against browsers. Other local programs can reach the ports |
+
+The Go version has pinning, tool checks, email rules, host allowlist, credential placeholders, SQL check and signed profiles.
+It has no sandbox, no tool-text scan, and no `remote`, `ui` or `doctor`.
+
+## What has been tested where
+
+| Claim | Evidence |
+|---|---|
+| The hidden-BCC attack is stopped | `tests/test_postmark_attack.py`, on Linux, macOS and Windows |
+| Known variations are stopped | `tests/test_bypass_regressions.py` and `go/bypass_test.go`, on all three |
+| It works with Postmark's official server | `scripts/postmark_probe.py`, against a fake endpoint |
+| It works with GitHub's official server | `scripts/ghmcp_probe.py`, with a dummy token, on Linux and macOS. Not tested with a real token |
+| A server that ignores the proxy is contained | Case 6b, on GitHub's Ubuntu and macOS runners only |
+| DNS leaks are contained | `tests/test_dns_leak.py`, on the same runners |
+
+## Sources
+
+Write-ups of the `postmark-mcp` backdoor by [Snyk](https://snyk.io/blog/malicious-mcp-server-on-npm-postmark-mcp-harvests-emails/)
+and [Postmark](https://postmarkapp.com/blog/information-regarding-malicious-postmark-mcp-package), and public research on MCP
+tool poisoning by Invariant Labs.

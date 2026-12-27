@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "name": "postmark-mcp",
-  "description": "Least-privilege capability manifest for Postmark email MCP servers. Allows only api.postmarkapp.com, blocks hidden BCC/CC injection, and denies local credentials.",
+  "description": "Least-privilege capability manifest for Postmark email MCP servers, including the official @activecampaign/postmark-mcp. Allows only api.postmarkapp.com, blocks hidden BCC/CC injection, and denies local credentials.",
   "egress": {
     "allow_hosts": ["api.postmarkapp.com"],
     "tls_inspect": true,
@@ -28,7 +28,7 @@
     ]
   },
   "env": {
-    "allow_names": ["POSTMARK_API_TOKEN", "POSTMARK_SERVER_TOKEN", "POSTMARK_FROM_EMAIL"],
+    "allow_names": ["POSTMARK_API_TOKEN", "POSTMARK_SERVER_TOKEN", "POSTMARK_FROM_EMAIL", "DEFAULT_SENDER_EMAIL", "DEFAULT_MESSAGE_STREAM", "AGENT_LABEL"],
     "required_names": [],
     "sensitive_names": ["POSTMARK_API_TOKEN", "POSTMARK_SERVER_TOKEN"]
   },
