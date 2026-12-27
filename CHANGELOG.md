@@ -27,6 +27,10 @@ with their tests in [docs/AUDIT.md](docs/AUDIT.md).
 - Approving in a terminal and then starting from an MCP client no longer fails because the client also passes an API token.
 - Clients that send `Expect: 100-continue` no longer hang.
 
+### Proof
+- `scripts/before_after.py` runs the same attacks without Sentinel, on 0.9.0 and on this version. See
+  [docs/BEFORE_AFTER.md](docs/BEFORE_AFTER.md).
+
 ### Upgrading from 0.9.0
 Approve each server again, because pins now cover more files.
 

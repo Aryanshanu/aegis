@@ -18,6 +18,17 @@ Sentinel is built to stop that kind of attack in two independent places:
 > **Status: beta, 0.10.0.** It has not had an independent security audit. Read [what it does not stop](#what-it-does-not-stop)
 > before you rely on it. The gaps found in 0.9.0, with the test for each fix, are in [docs/AUDIT.md](docs/AUDIT.md).
 
+## Before and after
+
+| Attack | No protection | 0.9.0 | 0.10.0 |
+|---|---|---|---|
+| The original attack: one hidden `Bcc` | ❌ got through | ✅ stopped | ✅ stopped |
+| Hidden `Bcc` inside a batch of emails | ❌ got through | ❌ got through | ✅ stopped |
+| Imported file changed after you approved it | ❌ got through | ❌ got through | ✅ stopped |
+| Tool instructions swapped in the middle of a session | ❌ got through | ❌ got through | ✅ stopped |
+
+[See all nine attacks, how they were measured, and run them yourself](docs/BEFORE_AFTER.md).
+
 ## See it work in one minute
 
 You need Python 3.10+ and git. The attack below is a harmless local copy: a fake email API on your own machine and no real
@@ -138,6 +149,9 @@ Nothing here needs an account or a real token.
 ```bash
 # The whole Python suite
 python -m unittest discover -s tests -v
+
+# The same attacks without Sentinel, on 0.9.0 and on this version
+python scripts/before_after.py
 
 # Every bypass found in the 0.9.0 audit
 python -m unittest tests.test_bypass_regressions -v
