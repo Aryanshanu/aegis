@@ -12,8 +12,9 @@ alarms that the unit tests had missed. Most are fixed; the rest are listed below
 | Attacks blocked | 28 of 50 | 39 of 50 |
 | Ordinary tool calls blocked by mistake | 13 of 121 | 1 of 118 |
 
-The ordinary calls were chosen to provoke mistakes, so this is not the rate you would see in daily use. The attack count is not
-a score either: most of the attacks that still work are limits that the README already named.
+The ordinary calls were chosen to provoke mistakes, so this is not the rate you would see in daily use.
+The attack count is not a score either: the attacker chose what to try, and some of what still works was already a
+documented limit.
 
 ## Servers used
 
