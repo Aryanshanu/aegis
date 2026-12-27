@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "mcp-sentinel"
 version = "0.10.0"
-description = "Local zero-trust enforcement layer for MCP servers: pinning, egress proxy, argument-to-egress invariants, tool-poisoning scan, OS sandbox, redacted flight recorder."
+description = "Compares what you asked for with what an MCP server really sends, and blocks the difference."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
@@ -26,6 +26,7 @@ tls = ["cryptography>=42"]
 mcp-sentinel = "sentinel.cli:main"
 
 [project.urls]
+Homepage = "https://aryanshanu.github.io/mcp-sentinel/"
 Repository = "https://github.com/Aryanshanu/mcp-sentinel"
 Issues = "https://github.com/Aryanshanu/mcp-sentinel/issues"
 Changelog = "https://github.com/Aryanshanu/mcp-sentinel/blob/main/CHANGELOG.md"

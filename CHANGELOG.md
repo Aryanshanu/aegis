@@ -2,7 +2,7 @@
 
 ## 0.10.0
 
-First public release. A from-scratch audit of 0.9.0 found ways past the main checks. All of them are fixed here and listed
+The first version meant for public use. A from-scratch audit of 0.9.0 found ways past the main checks. All of them are fixed here and listed
 with their tests in [docs/AUDIT.md](docs/AUDIT.md).
 
 ### Security fixes
@@ -36,4 +36,5 @@ Approve each server again, because pins now cover more files.
 
 ## 0.9.0
 
-Private pre-release.
+Pre-release. Do not use it: the audit found ways past its main checks. The `v0.9.0` tag stays so that anyone can rerun the
+comparison.

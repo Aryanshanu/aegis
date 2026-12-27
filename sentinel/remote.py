@@ -1,4 +1,4 @@
-"""Phase 2B: Remote / Hosted MCP HTTP Gateway.
+"""HTTP gateway for remote (hosted) MCP servers.
 
 Sits on loopback (127.0.0.1:<port>) in front of a remote Streamable HTTP / SSE / JSON-RPC
 MCP server where no local process exists to sandbox. Enforces:

@@ -1,4 +1,4 @@
-"""Tests for Week 4-6: Capability Manifests & OS Sandbox Wrapper (Layer 4)."""
+"""Tests for capability manifests and the OS sandbox wrapper."""
 
 from __future__ import annotations
 

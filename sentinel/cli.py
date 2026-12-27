@@ -568,7 +568,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_wrap.add_argument("--approve", action="store_true", help="Create initial pin if none exists yet.")
     p_wrap.add_argument("--debug-raw", action="store_true", help="Log raw unredacted payloads (opt-in).")
     p_wrap.add_argument("--warn-only", action="store_true", help="Log drift/invariant warnings without blocking.")
-    p_wrap.add_argument("--no-egress-proxy", action="store_true", help="Disable scoped local egress proxy (Layer 2).")
+    p_wrap.add_argument("--no-egress-proxy", action="store_true", help="Disable scoped local egress proxy.")
     p_wrap.add_argument("--no-tls-inspect", action="store_true", help="Skip ephemeral CA TLS inspection (host-only CONNECT).")
     p_wrap.add_argument("--direct-host", action="append", default=[],
                         help="Host the child may reach directly, bypassing the egress proxy (NO_PROXY). "

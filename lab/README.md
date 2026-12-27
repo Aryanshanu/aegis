@@ -78,5 +78,5 @@ Three normal uses run as well. A tool that blocks everything would stop all nine
 
 ## What the lab cannot tell you
 
-We chose these attacks, mostly because they beat 0.9.0, so a clean board means that known gaps are closed and nothing more. The
+We chose these attacks, mostly because they beat 0.9.0, so a clean board means that these gaps are closed and nothing more. The
 servers run without the sandbox. Tests with real servers are in `scripts/postmark_probe.py` and `scripts/ghmcp_probe.py`.

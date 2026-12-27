@@ -34,7 +34,7 @@ It has no sandbox, no tool-text scan, and no `remote`, `ui` or `doctor`.
 | Claim | Evidence |
 |---|---|
 | The hidden-BCC attack is stopped | `tests/test_postmark_attack.py`, on Linux, macOS and Windows |
-| Known variations are stopped | `tests/test_bypass_regressions.py` and `go/bypass_test.go`, on all three |
+| The variations found in the 0.9.0 audit are stopped | `tests/test_bypass_regressions.py` and `go/bypass_test.go`, on all three |
 | It works with Postmark's official server | `scripts/postmark_probe.py`, against a fake endpoint |
 | It works with GitHub's official server | `scripts/ghmcp_probe.py`, with a dummy token, on Linux and macOS. Not tested with a real token |
 | A server that ignores the proxy is contained | Case 6b, on GitHub's Ubuntu and macOS runners only |

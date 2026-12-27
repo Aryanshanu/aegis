@@ -59,7 +59,7 @@ Nine attacks, each run three times with real server processes. A result is what 
 <img src="docs/assets/demo.svg" width="1060" alt="Scoreboard: without Sentinel all nine attacks get through. Version 0.9.0 stops two of them. Version 0.10.0 stops all nine, and all three normal uses still work.">
 
 **The middle column is the reason to trust the last one.** Version 0.9.0 stopped the famous attack, and we could have stopped there.
-Small variations got past it 7 times out of 9. Every gap, and the test that keeps it closed, is in [the audit](docs/AUDIT.md).
+Small variations got past it 7 times out of 9. Each gap we closed is listed with its test in [the audit](docs/AUDIT.md).
 
 This picture is [drawn from a recorded run](scripts/render_demo.py). [CI](.github/workflows/ci.yml) repeats the attacks on every
 change, and fails if one gets through. [What this does not prove](docs/BEFORE_AFTER.md#what-this-does-not-prove).
@@ -208,7 +208,7 @@ sandbox fails the build. To see the regression tests fail on the old version, fo
 |---|---|
 | [`sentinel/`](sentinel) | The tool: approval, proxy, request checks, sandbox, log |
 | [`lab/`](lab/README.md) | The bad server, the nine attacks and the scoreboard |
-| [`tests/`](tests) | The attack reproduction, every known bypass, DNS leaks, the sandbox |
+| [`tests/`](tests) | The attack reproduction, every bypass fixed so far, DNS leaks, the sandbox |
 | [`manifests/`](manifests) | Built-in server profiles. `mcp-sentinel manifest-init` writes your own |
 | [`docs/`](docs) | [Before and after](docs/BEFORE_AFTER.md), [audit](docs/AUDIT.md), [threat model](docs/THREAT_MODEL.md) |
 | [`site/`](site) | The [project page](https://aryanshanu.github.io/mcp-sentinel/) |

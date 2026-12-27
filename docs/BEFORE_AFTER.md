@@ -96,11 +96,11 @@ It shows the results above as they come in, and fails if any of them is differen
 
 ## What this does not prove
 
-- We chose these attacks, mostly because they beat 0.9.0. They show that known gaps are closed, not that none are left.
+- We chose these attacks, mostly because they beat 0.9.0. They show that these gaps are closed, not that none are left.
 - The servers in this table are small test programs, run without the sandbox. Postmark's official server is tested separately
   with `scripts/postmark_probe.py`. The attacker's original package is no longer on npm, so it was not run.
 - A server that ignores the proxy needs the sandbox to stop it, and **Windows has no sandbox**.
 - This is our own testing, not an independent audit.
 
-Every gap and its test: [AUDIT.md](AUDIT.md). All known limits:
+Each closed gap with its test: [AUDIT.md](AUDIT.md). All known limits:
 [What it does not stop](../README.md#what-it-does-not-stop).
