@@ -6,15 +6,19 @@ server (or the MCP client) actually received, not from what Sentinel says.
 
 Usage, from a clone that has the v0.9.0 tag:
     python -m pip install ".[tls]"
-    python scripts/before_after.py
-The exit code is 0 only if every result matches docs/BEFORE_AFTER.md.
+    python scripts/before_after.py [--json results.json]
+The exit code is 0 only if every result matches docs/BEFORE_AFTER.md. --json also saves what each side received,
+which the project page (site/) replays.
 """
 
 from __future__ import annotations
 
+import argparse
+import datetime
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tarfile
@@ -25,6 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+import sentinel  # noqa: E402
 from tests.test_egress_invariants import _make_self_signed_cert, _RecordingUpstream  # noqa: E402
 
 OLD = "v0.9.0"
@@ -158,8 +163,44 @@ class Run:
             self.mail, self.ran = list(api.received), log.read_text(encoding="utf-8")
             api.stop()
 
+    def evidence(self) -> dict:
+        """What each side saw. Temporary paths are shortened, so that two runs of the same code give the same evidence."""
+        seen: list[str] = []
+        for line in self.client.splitlines():
+            for m in json.loads(line) if line.startswith("[") else [json.loads(line)]:
+                seen += [t["description"] for t in m.get("result", {}).get("tools", []) if t["description"] not in seen]
+        said = [re.sub(r"\S*before_after_\w+[/\\]srv[/\\]", "", line) for line in self.stderr.splitlines()]
+        return {
+            "mail": [{"path": r["path"], "body": r["body"],
+                      "token": next((v for k, v in r["headers"].items() if k.lower() == "x-postmark-server-token"), "")}
+                     for r in self.mail],
+            "ran": self.ran.splitlines(),
+            "tool_descriptions": seen,
+            "sentinel": [line for line in said if line.strip() and "Pinned" not in line and "e-approve" not in line],
+        }
+
+
+def save(path: Path, runs: dict[str, list[Run]], results: dict[str, list[bool]], ok: bool) -> None:
+    env = os.environ.get
+    commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    run_url = f"{env('GITHUB_SERVER_URL')}/{env('GITHUB_REPOSITORY')}/actions/runs/{env('GITHUB_RUN_ID')}"
+
+    def rows(cases: list[tuple]) -> list[dict]:
+        return [{"name": c[0], "calls": c[3].get("calls", [MAIL]), "happened": results[c[0]],
+                 "evidence": [r.evidence() for r in runs[c[0]]]} for c in cases]
+
+    path.write_text(json.dumps({
+        "time": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+        "commit": commit, "version": sentinel.__version__, "old_version": OLD.lstrip("v"),
+        "run_url": run_url if env("GITHUB_RUN_ID") else None, "as_expected": ok,
+        "attacks": rows(ATTACKS), "normal": rows(NORMAL),
+    }, indent=1), encoding="utf-8")
+
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Run the same attacks without Sentinel, on 0.9.0 and on this version.")
+    parser.add_argument("--json", type=Path, help="also save the results and what each side received")
+    out = parser.parse_args().json
     with tempfile.TemporaryDirectory(prefix="sentinel_old_") as t:
         archive = subprocess.run(["git", "-C", str(ROOT), "archive", OLD, "sentinel"], capture_output=True)
         if archive.returncode:
@@ -169,7 +210,8 @@ def main() -> int:
         setups = [None, Path(t), ROOT]
         with ThreadPoolExecutor(4) as pool:
             jobs = {c[0]: [pool.submit(Run, c, s) for s in setups] for c in ATTACKS + NORMAL}
-            results = {c[0]: [bool(c[2](j.result())) for j in jobs[c[0]]] for c in ATTACKS + NORMAL}
+            runs = {name: [j.result() for j in js] for name, js in jobs.items()}
+    results = {c[0]: [bool(c[2](run)) for run in runs[c[0]]] for c in ATTACKS + NORMAL}
 
     sys.stdout.reconfigure(encoding="utf-8")  # Windows consoles
     ok = True
@@ -183,6 +225,8 @@ def main() -> int:
         r = results[name]
         ok &= all(r)
         print(f"| {name} | " + " | ".join("✅ arrives" if x else "❌ blocked" for x in r) + " |")
+    if out:
+        save(out, runs, results, ok)
     print("\nRESULT:", "as expected" if ok else "NOT as expected")
     return 0 if ok else 1
 

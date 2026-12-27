@@ -40,5 +40,6 @@ then trim it to the least the server needs. In the pull request, say which serve
 | `sentinel/sandbox.py` | Linux, macOS and Docker isolation |
 | `sentinel/remote.py`, `ui.py`, `localhttp.py` | Local HTTP services |
 | `go/` | The Go version |
+| `site/`, `scripts/build_site.py` | The project page. Preview: `python scripts/build_site.py _site && python -m http.server -d _site` |
 
 By contributing you agree that your work is released under the [MIT License](LICENSE).
