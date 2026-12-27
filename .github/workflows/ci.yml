@@ -144,6 +144,34 @@ jobs:
       - name: Probe TLS inspection with a real Go MCP server
         run: python scripts/ghmcp_probe.py "$RUNNER_TEMP/ghmcp/github-mcp-server"
 
+  live-servers:
+    # Published MCP servers on the real internet and a real PostgreSQL, through the full sandbox. Each attack must work
+    # without Sentinel and be blocked with it. No account, no token, no mail.
+    name: Live servers (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Sandbox, database and servers
+        run: |
+          sudo apt-get update && sudo apt-get install -y bubblewrap passt postgresql
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || echo "sysctl key not present"
+          sudo systemctl start postgresql
+          sudo -u postgres createuser "$USER" && sudo -u postgres createdb -O "$USER" sentinel_live
+          python -m pip install "cryptography>=42"
+          npm install --ignore-scripts --prefix "$RUNNER_TEMP/live" @modelcontextprotocol/server-filesystem@1.0.0 \
+            @modelcontextprotocol/server-postgres@0.6.2 @modelcontextprotocol/server-github@2025.4.8
+          python -m venv "$RUNNER_TEMP/live/py"
+          "$RUNNER_TEMP/live/py/bin/pip" install mcp-server-fetch==2026.12.25
+      - name: Live test
+        run: python scripts/live_test.py "$RUNNER_TEMP/live" --strict
+
   package-and-postmark:
     # What a new user does: install the package, then run Postmark's official server through Sentinel (clean, and with the
     # one-line backdoor added) against a fake endpoint inside the test process. No account, no real token.

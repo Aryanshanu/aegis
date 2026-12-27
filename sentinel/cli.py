@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import signal
 import sys
 from pathlib import Path
 from typing import Sequence
@@ -274,7 +276,15 @@ def _cmd_wrap(args: argparse.Namespace, command: list[str]) -> int:
         state_dir=state_dir,
         extra_env_names=extra_env,
     )
-    return proxy.run()
+    # Without a handler, SIGTERM would skip the clean-up and the last log entry.
+    signal.signal(signal.SIGTERM, lambda *_: proxy.request_stop())
+    code = proxy.run()
+    if proxy.client_reader_blocked:
+        # A thread still waits on stdin, and Python cannot shut down normally while it holds that stream.
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(code & 0xFF)
+    return code
 
 
 def _cmd_pins(args: argparse.Namespace) -> int:

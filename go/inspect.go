@@ -30,7 +30,8 @@ const maxBodyBytes = 16 << 20
 const maxDecodedBytes = 64 << 20
 
 var (
-	emailFullRE = regexp.MustCompile(`^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$`)
+	// One complete address: the RFC 5322 characters (pat.o'brien@, r&d@) and international domain names.
+	emailFullRE = regexp.MustCompile("^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~\\-]+@(?:[\\pL\\pN](?:[\\pL\\pN\\pM_\\-]*[\\pL\\pN\\pM])?\\.)+\\pL[\\pL\\pN\\pM_\\-]*$")
 	quotedRE    = regexp.MustCompile(`"(?:[^"\\]|\\.)*"\s*<`)
 	angleRE     = regexp.MustCompile(`<([^<>]*)>\s*$`)
 	acronymRE   = regexp.MustCompile(`([A-Z]+)([A-Z][a-z])`) // CCAddresses -> CC Addresses
@@ -39,7 +40,6 @@ var (
 	notAlnumRE  = regexp.MustCompile(`[^a-z0-9]`)
 	mimeStartRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9\-]*:[ \t]?[^\r\n]*\r?\n`)
 	emailPathRE = regexp.MustCompile(`(?i)/(?:email|mail|messages?|send)(?:/|$|\?)`)
-	sqlComment  = regexp.MustCompile(`(?s)/\*.*?\*/|--[^\r\n]*`)
 
 	emailHosts = set("api.postmarkapp.com", "api.sendgrid.com", "api.eu.sendgrid.com", "api.resend.com",
 		"api.mailgun.net", "api.eu.mailgun.net", "gmail.googleapis.com")

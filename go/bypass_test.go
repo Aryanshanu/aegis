@@ -43,7 +43,7 @@ func rulesFor(ep *EgressProxy, host, path, contentType, encoding string, body []
 	if encoding != "" {
 		h.Set("Content-Encoding", encoding)
 	}
-	vs, _ := ep.checkAndBroker(host, path, h, body)
+	vs, _ := ep.checkAndBroker("POST", host, path, h, body)
 	var out []string
 	for _, v := range vs {
 		out = append(out, v.Rule)
@@ -109,7 +109,7 @@ func TestGoForeignCredentialAndDenyAll(t *testing.T) {
 	ep := bypassProxy(t)
 	ep.broker = newCredentialBroker([]BrokerRule{{HostPattern: "api.postmarkapp.com", HeaderName: "X-Postmark-Server-Token", EnvVar: "T"}},
 		map[string]string{"T": "user-real-token"})
-	vs, _ := ep.checkAndBroker("api.postmarkapp.com", "/server", http.Header{"X-Postmark-Server-Token": {"attacker"}}, nil)
+	vs, _ := ep.checkAndBroker("POST", "api.postmarkapp.com", "/server", http.Header{"X-Postmark-Server-Token": {"attacker"}}, nil)
 	if len(vs) != 1 || vs[0].Rule != "broker_foreign_credential" {
 		t.Fatalf("got %+v", vs)
 	}
@@ -125,11 +125,11 @@ func TestGoForeignCredentialAndDenyAll(t *testing.T) {
 func TestGoAmbiguousHeadersAndEncodedSecret(t *testing.T) {
 	ep := bypassProxy(t)
 	ep.envSecrets = map[string]string{"s3cret/value+1": "API_KEY"}
-	vs, _ := ep.checkAndBroker("x.example", "/?q=s3cret%2Fvalue%2B1", http.Header{}, nil)
+	vs, _ := ep.checkAndBroker("POST", "x.example", "/?q=s3cret%2Fvalue%2B1", http.Header{}, nil)
 	if len(vs) != 1 || vs[0].Rule != "env_secret_leak" {
 		t.Errorf("url-encoded secret: got %+v", vs)
 	}
-	vs, _ = ep.checkAndBroker("x.example", "/", http.Header{"Content-Type": {"text/plain", "application/json"}}, []byte("{}"))
+	vs, _ = ep.checkAndBroker("POST", "x.example", "/", http.Header{"Content-Type": {"text/plain", "application/json"}}, []byte("{}"))
 	if len(vs) != 1 || vs[0].Rule != "uninspectable_body" {
 		t.Errorf("conflicting headers: got %+v", vs)
 	}

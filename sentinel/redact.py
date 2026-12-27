@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
@@ -10,15 +11,16 @@ import re
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-# High-confidence credential patterns (avoid noisy generic hex/UUID matches).
+# High-confidence credential patterns (avoid noisy generic hex/UUID matches). The two loose ones need a digit, which real
+# keys have and `sk-bratislava-office-party` or `Bearer YOUR_ACCESS_TOKEN_HERE` do not.
 SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("aws_access_key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
     ("github_pat", re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b")),
     ("github_fine_pat", re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b")),
     ("slack_token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b")),
-    ("openai_or_anthropic_key", re.compile(r"\bsk-(?:ant-)?[A-Za-z0-9_-]{20,}\b")),
+    ("openai_or_anthropic_key", re.compile(r"\bsk-(?=[A-Za-z0-9_-]*[0-9])(?:ant-)?[A-Za-z0-9_-]{20,}\b")),
     ("private_key_block", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")),
-    ("bearer_token", re.compile(r"\bBearer\s+[A-Za-z0-9._\-]{20,}\b")),
+    ("bearer_token", re.compile(r"\bBearer\s+(?=[A-Za-z0-9._\-]*[0-9])[A-Za-z0-9._\-]{20,}\b")),
     ("google_api_key", re.compile(r"\bAIza[0-9A-Za-z\-_]{35}\b")),
 )
 
@@ -128,6 +130,19 @@ def detect_secret_patterns(value: Any, max_hits: int = 16) -> list[dict[str, str
     return hits
 
 
+def encoded_forms(secret: str) -> set[str]:
+    """The secret itself and how it looks inside hex and base64 text. Base64 depends on what precedes the secret, so all three
+    alignments are listed without the characters that neighbouring bytes influence."""
+    raw = secret.encode("utf-8")
+    forms = {secret, raw.hex(), raw.hex().upper()}
+    if len(raw) >= 12:  # shorter ones leave too few characters to be sure
+        for shift in range(3):
+            text = base64.b64encode(b"\0" * shift + raw).decode("ascii")
+            text = text[(0, 2, 3)[shift] : (len(raw) + shift) * 8 // 6]
+            forms |= {text, text.replace("+", "-").replace("/", "_")}
+    return forms
+
+
 class EnvSecretTracker:
     """Keeps secret env var values in memory only to detect verbatim leaks."""
 
@@ -142,11 +157,13 @@ class EnvSecretTracker:
             if name in IGNORED_ENV_NAMES:
                 continue
             if name in extra_set or SENSITIVE_ENV_NAME_RE.search(name):
-                self._secrets[val] = name
+                for form in encoded_forms(val):
+                    self._secrets[form] = name
+        self._names = set(self._secrets.values())
 
     @property
     def tracked_count(self) -> int:
-        return len(self._secrets)
+        return len(self._names)
 
     def scan(self, value: Any, max_hits: int = 16) -> list[dict[str, str]]:
         """Return list of {path, env_var} hits if any tracked secret appears verbatim."""

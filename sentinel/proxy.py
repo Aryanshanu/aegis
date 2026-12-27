@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,7 @@ from .manifest import CapabilityManifest
 from .pinning import PinStore, ToolListVerifier, diff_tool_page, fingerprint_tools_list, format_diffs
 from .recorder import FlightRecorder
 from .toolscan import instructions_findings, poison_gate
+from .payloads import parse_addresses
 from .redact import (
     EnvSecretTracker,
     detect_secret_patterns,
@@ -28,6 +30,7 @@ from .sandbox import SandboxUnavailableError, wrap_command_with_sandbox
 
 JSONRPC_SCHEMA_DRIFT_CODE = -32001
 JSONRPC_READONLY_SQL_CODE = -32003
+SERVER_EXIT_GRACE = 1.2
 
 
 def _err(msg: str) -> None:
@@ -35,8 +38,28 @@ def _err(msg: str) -> None:
     sys.stderr.flush()
 
 
+# Escape sequences (colour, cursor movement, window titles) and other control characters, except tab.
+_TERMINAL_CODES = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[ -/]*[0-~]?|[\x00-\x08\x0a-\x1f\x7f-\x9f]")
+
+
+def server_stderr_line(name: str, chunk: bytes) -> bytes:
+    """One line of the server's stderr, labelled and without terminal codes, so that it cannot pass for a message from
+    Sentinel or paint over one."""
+    lines = re.split(r"[\r\n\x0b\x0c\x85\u2028\u2029]+", chunk.decode("utf-8", "replace").rstrip("\r\n"))
+    return "".join(f"[server {name}] {_TERMINAL_CODES.sub('', line)}\n" for line in lines).encode("utf-8")
+
+
+# Harmless notes that the sandbox helper `pasta` prints on every start. They look like errors to users.
+_PASTA_NOISE = re.compile(rb"(?:Failed to send \d+ bytes to syslog|No routable interface for IPv[46]: .*)\s*")
+
+
 def _json_id_key(msg_id: Any) -> str:
     return json.dumps(msg_id, sort_keys=True, separators=(",", ":"))
+
+
+def _address_list(value: str) -> set[str]:
+    addresses, _, only_list = parse_addresses(value)
+    return addresses if only_list else set()
 
 
 class StdioProxy:
@@ -125,6 +148,7 @@ class StdioProxy:
             allow_hosts=self.allow_hosts,
             readonly_sql=self.readonly_sql,
             disable_rules=self.disable_rules,
+            own_addresses={a for v in self.env.values() if "@" in v and len(v) < 1000 for a in _address_list(v)},
             enforce_allowlist=bool(self.allow_hosts) or bool(manifest and manifest.egress.deny_all),
         )
         self.client_in = client_in if client_in is not None else sys.stdin.buffer
@@ -134,6 +158,8 @@ class StdioProxy:
         self._out_lock = threading.Lock()
         self._inflight: dict[str, dict[str, Any]] = {}
         self._tool_pages = ToolListVerifier()
+        self._stop = threading.Event()
+        self.client_reader_blocked = False
 
     def _write_client(self, line: bytes) -> None:
         with self._out_lock:
@@ -417,6 +443,10 @@ class StdioProxy:
             },
         }
 
+    def request_stop(self) -> None:
+        """End the session now (for example on SIGTERM), still cleaning up and writing the log."""
+        self._stop.set()
+
     def run(self) -> int:
         egress: ScopedEgressProxy | None = None
         launch_env = dict(self.env)
@@ -539,13 +569,17 @@ class StdioProxy:
             except (BrokenPipeError, OSError):
                 pass
 
+        label = re.sub(r"[^\w.@/-]", "_", self.server_name)
+
         def _pump_server_stderr() -> None:
             try:
                 while True:
-                    chunk = proc.stderr.readline()
+                    chunk = proc.stderr.readline(65536)
                     if not chunk:
                         break
-                    sys.stderr.buffer.write(chunk)
+                    if wrapped.backend == "bwrap" and _PASTA_NOISE.fullmatch(chunk):
+                        continue
+                    sys.stderr.buffer.write(server_stderr_line(label, chunk))
                     sys.stderr.buffer.flush()
             except OSError:
                 pass
@@ -557,16 +591,24 @@ class StdioProxy:
         t_out.start()
         t_err.start()
 
-        t_in.join()
-        try:
-            exit_code = proc.wait(timeout=5.0)
-        except subprocess.TimeoutExpired:
+        # The session ends when the client closes its side, when the server exits (otherwise a server that fails to start
+        # would leave the client waiting for its own timeout), or when we are told to stop.
+        while t_in.is_alive() and proc.poll() is None and not self._stop.is_set():
+            t_in.join(timeout=0.05)
+        # MCP clients kill a server that is still there about two seconds after closing its input, so finish before that.
+        deadline = time.monotonic() + SERVER_EXIT_GRACE
+        while proc.poll() is None and not self._stop.is_set() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        if proc.poll() is None:
             proc.terminate()
             try:
-                exit_code = proc.wait(timeout=3.0)
+                proc.wait(timeout=0.5)
             except subprocess.TimeoutExpired:
                 proc.kill()
-                exit_code = proc.wait()
+        elif t_in.is_alive():
+            _err(f"server '{self.server_name}' exited with code {proc.returncode}.")
+        exit_code = proc.wait()
+        self.client_reader_blocked = t_in.is_alive()
 
         t_out.join(timeout=2.0)
         t_err.join(timeout=2.0)

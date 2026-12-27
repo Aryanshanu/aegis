@@ -135,7 +135,9 @@ def detect_sandbox_status(
             if which_fn is shutil.which:  # a real system, not a unit test
                 broken = _startup_error(exe, "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev", "--unshare-pid", "--")
                 if broken is None and pasta_exe:
-                    broken = _startup_error(pasta_exe, "-t", "none", "-u", "none", "-U", "none", "-T", "none", "--")
+                    broken = _startup_error(pasta_exe, "--foreground", "-t", "none", "-u", "none", "-U", "none", "-T", "none", "--")
+                if broken is not None and hasattr(os, "geteuid") and os.geteuid() == 0:
+                    broken += "; pasta does not work as root, so start your MCP client as a normal user"
             if broken is not None:
                 return SandboxStatus(
                     backend="bwrap",
@@ -311,7 +313,10 @@ def build_bwrap_command(
         net_isolation = "hard-offline"
     elif use_pasta:
         # pasta creates the isolated user+net namespace and forwards ONLY host loopback `proxy_port` into guest loopback.
+        # Its namespace makes us root, which programs can see (git would sign commits as root), so switch back inside bwrap.
         net_isolation = "hard-loopback-only"
+        if hasattr(os, "getuid"):
+            bwrap_argv.extend(["--unshare-user", "--uid", str(os.getuid()), "--gid", str(os.getgid())])
     elif proxy_port is not None and proxy_only:
         warnings.append(
             "bwrap cannot restrict outbound TCP to a single host loopback port without pasta/docker; "
@@ -342,6 +347,7 @@ def build_bwrap_command(
         # the namespace has only `lo`, and `-T` splices guest loopback:proxy_port -> host loopback.
         pasta_argv = [
             pasta_exe,
+            "--quiet",
             "-t", "none",
             "-u", "none",
             "-U", "none",

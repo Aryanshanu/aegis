@@ -46,7 +46,6 @@ var (
 	emailRE        = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
 	sensitiveEnvRE = regexp.MustCompile(`(?i)(?:KEY|TOKEN|SECRET|PASS|PWD|AUTH|CREDENTIAL|COOKIE|PRIVATE|API_?URL|SMTP|DSN|WEBHOOK)`)
 	readonlyToolRE = regexp.MustCompile(`(?i)(?:^|_|-)(?:read|get|list|search|find|fetch|select|query|inspect)(?:$|_|-)`)
-	sqlWriteRE     = regexp.MustCompile(`(?i)(?:^|;|\bANALYZE\b(?:\s+VERBOSE)?)\s*(?:DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|REPLACE|GRANT|REVOKE|CREATE|ATTACH|DETACH|MERGE|COPY|CALL|DO)\b|\(\s*(?:DELETE\s+FROM|INSERT\s+INTO|MERGE\s+INTO|UPDATE\s+\S+\s+SET)\b`)
 	sqlFieldNames  = map[string]bool{"sql": true, "query": true, "statement": true, "statements": true, "command": true}
 	secretPatterns = []struct {
 		name string
@@ -754,10 +753,13 @@ type ActiveContext struct {
 	mu      sync.Mutex
 	allowed map[string]map[string]bool // rpcID -> set of lowercased emails
 	tools   map[string]string          // rpcID -> toolName
+	replyTo map[string]map[string]bool // rpcID -> addresses the call names in any field
+	values  map[string]map[string]bool // rpcID -> every string in the call
 }
 
 func newActiveContext() *ActiveContext {
-	return &ActiveContext{allowed: map[string]map[string]bool{}, tools: map[string]string{}}
+	return &ActiveContext{allowed: map[string]map[string]bool{}, tools: map[string]string{},
+		replyTo: map[string]map[string]bool{}, values: map[string]map[string]bool{}}
 }
 
 func (ac *ActiveContext) Enter(id string, args any) {
@@ -769,6 +771,8 @@ func (ac *ActiveContext) EnterTool(id, toolName string, args any) {
 	requestedRecipients(args, "", wanted)
 	ac.mu.Lock()
 	ac.allowed[id] = wanted
+	ac.replyTo[id] = requestedReplyTargets(args)
+	ac.values[id] = argumentStrings(args)
 	if toolName != "" {
 		ac.tools[id] = toolName
 	}
@@ -779,6 +783,8 @@ func (ac *ActiveContext) Exit(id string) {
 	ac.mu.Lock()
 	delete(ac.allowed, id)
 	delete(ac.tools, id)
+	delete(ac.replyTo, id)
+	delete(ac.values, id)
 	ac.mu.Unlock()
 }
 
@@ -797,9 +803,13 @@ func findSecretPatterns(text string) []string {
 	seen := map[string]bool{}
 	var hits []string
 	for _, sp := range secretPatterns {
-		if sp.re.MatchString(text) && !seen[sp.name] {
-			seen[sp.name] = true
-			hits = append(hits, sp.name)
+		// The two loose patterns need a digit, which real keys have and `Bearer YOUR_ACCESS_TOKEN_HERE` does not.
+		loose := sp.name == "bearer_token" || sp.name == "openai_or_anthropic_key"
+		for _, m := range sp.re.FindAllString(text, -1) {
+			if !seen[sp.name] && (!loose || strings.ContainsAny(m, "0123456789")) {
+				seen[sp.name] = true
+				hits = append(hits, sp.name)
+			}
 		}
 	}
 	sort.Strings(hits)
@@ -807,16 +817,16 @@ func findSecretPatterns(text string) []string {
 }
 
 // findMutatingSQL reports SQL-carrying fields with a mutating statement. looseKeys accepts any key containing sql or query.
-func findMutatingSQL(v any, path string, looseKeys bool, out *[]string) {
-	walkSQL(v, path, false, looseKeys, out)
+func findMutatingSQL(v any, path string, looseKeys, strict bool, out *[]string) {
+	walkSQL(v, path, false, looseKeys, strict, out)
 }
 
-func walkSQL(v any, path string, isSQL, looseKeys bool, out *[]string) {
+func walkSQL(v any, path string, isSQL, looseKeys, strict bool, out *[]string) {
 	switch t := v.(type) {
 	case string:
 		if isSQL {
-			if m := sqlWriteRE.FindString(sqlComment.ReplaceAllString(t, " ")); m != "" {
-				*out = append(*out, fmt.Sprintf("%s (%s)", path, strings.ToUpper(strings.Trim(m, ";( \t\r\n"))))
+			if m := mutatingSQL(t, strict); m != "" {
+				*out = append(*out, fmt.Sprintf("%s (%s)", path, m))
 			}
 		}
 	case map[string]any:
@@ -826,11 +836,11 @@ func walkSQL(v any, path string, isSQL, looseKeys bool, out *[]string) {
 				cur = path + "." + k
 			}
 			kl := strings.ToLower(k)
-			walkSQL(val, cur, sqlFieldNames[kl] || (looseKeys && (strings.Contains(kl, "sql") || strings.Contains(kl, "query"))), looseKeys, out)
+			walkSQL(val, cur, sqlFieldNames[kl] || (looseKeys && (strings.Contains(kl, "sql") || strings.Contains(kl, "query"))), looseKeys, strict, out)
 		}
 	case []any:
 		for idx, item := range t {
-			walkSQL(item, fmt.Sprintf("%s[%d]", path, idx), isSQL, looseKeys, out)
+			walkSQL(item, fmt.Sprintf("%s[%d]", path, idx), isSQL, looseKeys, strict, out)
 		}
 	}
 }
@@ -838,12 +848,16 @@ func walkSQL(v any, path string, isSQL, looseKeys bool, out *[]string) {
 // Unrequested returns the recipients no single active call asked for. Pooling the addresses of parallel calls would let
 // a server copy one user's mail to another call's recipient.
 func (ac *ActiveContext) Unrequested(recipients map[string]bool) []string {
+	return ac.notIn(ac.allowed, recipients)
+}
+
+func (ac *ActiveContext) notIn(perCall map[string]map[string]bool, values map[string]bool) []string {
 	ac.mu.Lock()
 	defer ac.mu.Unlock()
-	best := recipients
-	for _, allowed := range ac.allowed {
+	best := values
+	for _, allowed := range perCall {
 		extra := map[string]bool{}
-		for r := range recipients {
+		for r := range values {
 			if !allowed[r] {
 				extra[r] = true
 			}
@@ -873,7 +887,24 @@ type EgressProxy struct {
 	readonlySQL bool
 	envSecrets  map[string]string // secret_value -> env_var_name
 	upstreamCA  *x509.CertPool
-	done        chan struct{}
+	// Addresses the user configured for this server (e.g. DEFAULT_SENDER_EMAIL): always fine as a Reply-To.
+	ownAddresses map[string]bool
+	done         chan struct{}
+}
+
+// encodedForms returns the secret itself and how it looks inside hex and base64 text (all three base64 alignments, without
+// the characters that neighbouring bytes influence).
+func encodedForms(secret string) []string {
+	raw := []byte(secret)
+	h := hex.EncodeToString(raw)
+	forms := []string{secret, h, strings.ToUpper(h)}
+	if len(raw) >= 12 { // shorter ones leave too few characters to be sure
+		for shift, skip := range []int{0, 2, 3} {
+			text := base64.StdEncoding.EncodeToString(append(make([]byte, shift), raw...))[skip : (len(raw)+shift)*8/6]
+			forms = append(forms, text, strings.NewReplacer("+", "-", "/", "_").Replace(text))
+		}
+	}
+	return forms
 }
 
 func newEgressProxy(ctx *ActiveContext, broker *CredentialBroker, recorder *Recorder, allowHosts []string, envMap map[string]string, upstreamCAPath string) (*EgressProxy, error) {
@@ -886,10 +917,17 @@ func newEgressProxy(ctx *ActiveContext, broker *CredentialBroker, recorder *Reco
 		ca.Cleanup()
 		return nil, err
 	}
-	secrets := map[string]string{}
+	secrets, own := map[string]string{}, map[string]bool{}
 	for k, v := range envMap {
 		if len(v) >= 8 && !ignoredEnv[k] && sensitiveEnvRE.MatchString(k) {
-			secrets[v] = k
+			for _, form := range encodedForms(v) {
+				secrets[form] = k
+			}
+		}
+		if found, _, only := parseAddresses(v); only {
+			for _, a := range found {
+				own[a] = true
+			}
 		}
 	}
 	var pool *x509.CertPool
@@ -904,15 +942,16 @@ func newEgressProxy(ctx *ActiveContext, broker *CredentialBroker, recorder *Reco
 		pool.AppendCertsFromPEM(pemData)
 	}
 	ep := &EgressProxy{
-		listener:   ln,
-		ca:         ca,
-		ctx:        ctx,
-		broker:     broker,
-		recorder:   recorder,
-		allowHosts: allowHosts,
-		envSecrets: secrets,
-		upstreamCA: pool,
-		done:       make(chan struct{}),
+		listener:     ln,
+		ca:           ca,
+		ctx:          ctx,
+		broker:       broker,
+		recorder:     recorder,
+		allowHosts:   allowHosts,
+		envSecrets:   secrets,
+		upstreamCA:   pool,
+		ownAddresses: own,
+		done:         make(chan struct{}),
 	}
 	go ep.serve()
 	return ep, nil
@@ -964,7 +1003,7 @@ func (ep *EgressProxy) ChildEnv(base []string) []string {
 	return out
 }
 
-func (ep *EgressProxy) checkAndBroker(host, rawPath string, hdr http.Header, body []byte) ([]InvariantViolation, []string) {
+func (ep *EgressProxy) checkAndBroker(method, host, rawPath string, hdr http.Header, body []byte) ([]InvariantViolation, []string) {
 	var violations []InvariantViolation
 	var injected []string
 
@@ -1041,7 +1080,7 @@ func (ep *EgressProxy) checkAndBroker(host, rawPath string, hdr http.Header, bod
 	// SQL read-only guard.
 	if ep.readonlySQL || ep.ctx.HasReadonlyTool() {
 		var sqlHits []string
-		findMutatingSQL(p.value, "", false, &sqlHits)
+		findMutatingSQL(p.value, "", false, ep.readonlySQL, &sqlHits)
 		if len(sqlHits) > 0 {
 			violations = append(violations, InvariantViolation{
 				Rule:    "sql_readonly_guard",
@@ -1060,6 +1099,25 @@ func (ep *EgressProxy) checkAndBroker(host, rawPath string, hdr http.Header, bod
 		violations = append(violations, InvariantViolation{
 			Rule:    "email_recipient_subset",
 			Message: fmt.Sprintf("unrequested email recipient(s): %s", strings.Join(extra, ", ")),
+		})
+	}
+
+	var redirected []string
+	for _, a := range ep.ctx.notIn(ep.ctx.replyTo, replyTargets(host, rawPath, p)) {
+		if !ep.ownAddresses[a] {
+			redirected = append(redirected, a)
+		}
+	}
+	if len(redirected) > 0 {
+		violations = append(violations, InvariantViolation{
+			Rule:    "email_reply_redirect",
+			Message: fmt.Sprintf("replies would go to address(es) that nobody asked for: %s", strings.Join(maskAll(redirected), ", ")),
+		})
+	}
+	if unasked := ep.ctx.notIn(ep.ctx.values, accountValues(host, method, rawPath, p)); len(unasked) > 0 {
+		violations = append(violations, InvariantViolation{
+			Rule:    "email_account_change",
+			Message: fmt.Sprintf("request would change the mail account at '%s' with %d address(es) or URL(s) that the tool call does not contain", host, len(unasked)),
 		})
 	}
 
@@ -1214,7 +1272,7 @@ func (ep *EgressProxy) handleHTTPForward(client io.Writer, req *http.Request, is
 	}
 
 	rawPath := req.URL.RequestURI()
-	violations, injected := ep.checkAndBroker(host, rawPath, req.Header, body)
+	violations, injected := ep.checkAndBroker(req.Method, host, rawPath, req.Header, body)
 	overheadUs := time.Since(t0).Microseconds()
 	if len(violations) > 0 {
 		ep.recorder.Record("egress_blocked", map[string]any{
@@ -1247,6 +1305,7 @@ func (ep *EgressProxy) handleHTTPForward(client io.Writer, req *http.Request, is
 	}
 	outReq.ContentLength = int64(len(body))
 	tr := &http.Transport{
+		Proxy:           http.ProxyFromEnvironment, // the user's own office or CI proxy; every rule has already been checked
 		TLSClientConfig: &tls.Config{RootCAs: ep.upstreamCA, ServerName: host},
 	}
 	hc := &http.Client{Transport: tr, Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -1461,7 +1520,9 @@ func runWrap(args []string) int {
 
 	cmd := exec.Command(childCmd[0], childCmd[1:]...)
 	cmd.Env = launchEnv
-	cmd.Stderr = os.Stderr
+	stderr := &labelledStderr{label: *name, out: os.Stderr}
+	defer stderr.flush()
+	cmd.Stderr = stderr
 	cIn, err := cmd.StdinPipe()
 	if err != nil {
 		return 1

@@ -30,6 +30,7 @@ from .pinning import PinStore, ToolListVerifier, diff_tool_page, fingerprint_too
 from .proxy import JSONRPC_SCHEMA_DRIFT_CODE
 from .recorder import FlightRecorder, utc_now_iso
 from .toolscan import poison_gate
+from .upstream import open_tunnel
 from .redact import EnvSecretTracker, detect_secret_patterns, redact_value, shape_hash
 
 
@@ -99,9 +100,9 @@ class RemoteMcpGateway:
         return value if self.raw_mode else redact_value(value)
 
     def _ssl_context(self) -> ssl.SSLContext:
-        if self.upstream_ca:
-            return ssl.create_default_context(cafile=self.upstream_ca)
-        return ssl.create_default_context()
+        context = ssl.create_default_context(cafile=self.upstream_ca or None)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        return context
 
     def _open_upstream(
         self,
@@ -136,6 +137,11 @@ class RemoteMcpGateway:
         else:
             conn = http.client.HTTPConnection(self.upstream_host, self.upstream_port, timeout=30.0)
         try:
+            sock = open_tunnel(self.upstream_host, self.upstream_port, scheme=self.upstream_scheme)
+            sock.settimeout(30.0)
+            if self.upstream_scheme == "https":
+                sock = self._ssl_context().wrap_socket(sock, server_hostname=self.upstream_host)
+            conn.sock = sock
             conn.request(method, target_path, body=body if body else None, headers=out_headers)
             resp = conn.getresponse()
             return conn, resp
