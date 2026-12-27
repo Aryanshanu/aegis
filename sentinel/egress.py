@@ -824,9 +824,9 @@ class ScopedEgressProxy:
         return f"http://127.0.0.1:{self.port}"
 
     def upstream_ssl_context(self) -> ssl.SSLContext:
-        if self.upstream_ca:
-            return ssl.create_default_context(cafile=self.upstream_ca)
-        return ssl.create_default_context()
+        context = ssl.create_default_context(cafile=self.upstream_ca or None)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        return context
 
     def _record_violations(
         self,

@@ -100,9 +100,9 @@ class RemoteMcpGateway:
         return value if self.raw_mode else redact_value(value)
 
     def _ssl_context(self) -> ssl.SSLContext:
-        if self.upstream_ca:
-            return ssl.create_default_context(cafile=self.upstream_ca)
-        return ssl.create_default_context()
+        context = ssl.create_default_context(cafile=self.upstream_ca or None)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        return context
 
     def _open_upstream(
         self,
