@@ -14,15 +14,19 @@
 | Update adds a backdoor (`postmark-mcp` 1.0.16) | Hash of command, executable and package files; launch refused on change | `pinning.py`, `launchers.py` | Strong for covered files. Dependencies need `--watch`. Files are hashed just before launch, not locked |
 | Tool definition changes after approval (CVE-2025-54136 class) | Pinned hash of every tool; changed list replaced by an error | `pinning.py`, `proxy.py`, `remote.py` | Strong for tools. Prompts and resources are not covered |
 | Hidden email recipient | Recipients compared with the tool call | `invariants.py`, `payloads.py` | Strong for the listed email APIs. Needs TLS inspection |
+| Replies redirected with a hidden `Reply-To` | Reply addresses compared with the tool call, the visible sender and your configured addresses | `invariants.py`, `payloads.py` | Strong for the listed email APIs. The sender address itself is not checked |
+| Hidden webhook, forwarding rule or suppression in your mail account | URLs and addresses in such requests must be in the tool call | `invariants.py`, `payloads.py` | The listed email APIs only |
 | Data sent to another host | Host allowlist | `egress.py` | Only with `--manifest` or `--allow-host` |
-| Data sent through an allowed host | Foreign credentials refused where Sentinel supplies yours | `broker.py` | Partial. Other features of that host remain usable, for example creating a webhook in your account |
-| Secrets in requests | Placeholders, secret matching, token patterns | `broker.py`, `redact.py`, `invariants.py` | Strong for the real token, which the server never has. Unusual encodings of other secrets can pass |
+| Data sent through an allowed host | Foreign credentials refused where Sentinel supplies yours | `broker.py` | Partial. Other features of that host remain usable, for example putting file contents in an email that you did ask for |
+| Secrets in requests | Placeholders, secret matching, token patterns | `broker.py`, `redact.py`, `invariants.py` | Strong for the real token, which the server never has. Base64 and hex are recognised. A reversed or split secret can pass |
 | Server ignores the proxy | Sandbox allows only Sentinel's port | `sandbox.py` | Hard on macOS, and on Linux with `pasta`. None on Windows |
 | Leak through DNS lookups | Sandbox; hosts checked before they are resolved | `sandbox.py`, `egress.py` | Tested on Ubuntu and macOS in CI. None on Windows. Needs a host allowlist |
-| Reading local secrets | Variable allowlist, masked files | `manifest.py`, `sandbox.py` | Files need the sandbox |
+| Reading local secrets | Variable allowlist, masked files | `manifest.py`, `sandbox.py` | Files need the sandbox, which hides known credential folders. Other files stay readable, and `read_paths` is not enforced |
 | Hidden instructions in tool text | Pattern scan on first contact | `toolscan.py` | Tripwire only. Rewording evades it |
 | One server's tool text targets another server | Pattern scan flags such references | `toolscan.py` | Tripwire only |
-| Destructive SQL | Pattern check on tool arguments and HTTP bodies | `invariants.py` | Tripwire only. Use a read-only database account |
+| Destructive SQL | Check on tool arguments and HTTP bodies | `sqlguard.py` | Tripwire only. Use a read-only database account |
+| Fake Sentinel messages in the terminal | Server output labelled, terminal codes removed | `proxy.py` | Strong |
+| Server asks the user or model directly (sampling, elicitation) | None: passed to the client | | Your client decides |
 | Tampered profile | Ed25519 signatures, `--require-signed-manifest` | `registry.py` | Strong if you trust the public key |
 | Website attacks the local dashboard or gateway | Host and Origin checks, CSRF token | `localhttp.py`, `ui.py`, `remote.py` | Strong against browsers. Other local programs can reach the ports |
 
@@ -37,6 +41,7 @@ It has no sandbox, no tool-text scan, and no `remote`, `ui` or `doctor`.
 | The variations found in the 0.9.0 audit are stopped | `tests/test_bypass_regressions.py` and `go/bypass_test.go`, on all three |
 | It works with Postmark's official server | `scripts/postmark_probe.py`, against a fake endpoint |
 | It works with GitHub's official server | `scripts/ghmcp_probe.py`, with a dummy token, on Linux and macOS. Not tested with a real token |
+| It works with published servers, on the real internet and a real database | `scripts/live_test.py`, on Linux. Results in [LIVE_TEST.md](LIVE_TEST.md) |
 | A server that ignores the proxy is contained | Case 6b, on GitHub's Ubuntu and macOS runners only |
 | DNS leaks are contained | `tests/test_dns_leak.py`, on the same runners |
 

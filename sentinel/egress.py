@@ -31,6 +31,7 @@ from typing import Any, Mapping, Sequence
 from .broker import CredentialBroker
 from .invariants import InvariantEngine, InvariantViolation
 from .recorder import FlightRecorder
+from .upstream import open_tunnel
 
 
 def _err(msg: str) -> None:
@@ -436,17 +437,24 @@ def _read_chunked_body(sock: socket.socket, buf: bytearray, max_bytes: int) -> b
     return bytes(out)
 
 
-def _send_http_error(sock: socket.socket, status: int, reason: str, payload: dict[str, Any]) -> None:
+def _send_http_error(sock: socket.socket, status: int, reason: str, payload: dict[str, Any], *, blocked: bool = True) -> None:
     body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
     resp = (
         f"HTTP/1.1 {status} {reason}\r\n"
         f"Content-Type: application/json\r\n"
         f"Content-Length: {len(body)}\r\n"
         f"Connection: close\r\n"
-        f"X-MCP-Sentinel: blocked\r\n"
+        f"X-MCP-Sentinel: {'blocked' if blocked else 'upstream-error'}\r\n"
         f"\r\n"
     ).encode("latin-1") + body
     sock.sendall(resp)
+
+
+def _send_blocked(sock: socket.socket, violations: Sequence[InvariantViolation]) -> None:
+    """403 that says who blocked the request. `Message` is where Postmark clients look for the reason."""
+    message = f"MCP Sentinel blocked this request: {violations[0].message}"
+    _send_http_error(sock, 403, "Forbidden", {"error": "mcp_sentinel_blocked", "message": message, "Message": message,
+                                              "violations": [v.to_dict() for v in violations]})
 
 
 def _relay_raw_bidirectional(a: socket.socket, b: socket.socket) -> None:
@@ -479,6 +487,22 @@ def _build_outbound_request(method: str, target_path: str, headers: Mapping[str,
     out_headers.append(("Connection", "close"))
     head = f"{method} {target_path} HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in out_headers) + "\r\n"
     return head.encode("latin-1") + body
+
+
+class UpstreamError(OSError):
+    """An allowed destination could not be reached, or its certificate was not trusted."""
+
+
+def _connect_upstream(host: str, port: int, scheme: str, tls: ssl.SSLContext | None = None) -> socket.socket:
+    try:
+        sock = open_tunnel(host, port, scheme=scheme)
+        try:
+            return tls.wrap_socket(sock, server_hostname=host) if tls else sock
+        except BaseException:
+            sock.close()
+            raise
+    except OSError as exc:
+        raise UpstreamError(str(exc)) from exc
 
 
 def _parse_host_port(authority: str, default_port: int) -> tuple[str, int]:
@@ -532,6 +556,15 @@ class _ProxyHandler(socketserver.BaseRequestHandler):
             return
 
     @staticmethod
+    def _report_upstream_error(proxy: "ScopedEgressProxy", sock: socket.socket, scheme: str, host: str, port: int, exc: OSError) -> None:
+        """The request was allowed but its destination could not be reached. Say so, or it looks like a crash."""
+        reason = str(exc.__cause__ or exc)
+        proxy.recorder.record("egress_upstream_error", scheme=scheme, host=host, port=port, summary=reason)
+        _err(f"UPSTREAM ERROR (not a policy block): cannot reach {host}:{port}: {reason}")
+        _send_http_error(sock, 502, "Bad Gateway", {"error": "upstream_unreachable", "message": f"cannot reach {host}:{port}: {reason}"},
+                         blocked=False)
+
+    @staticmethod
     def _refuse_unsafe(proxy: "ScopedEgressProxy", sock: socket.socket, scheme: str, host: str, port: int, exc: UnsafeRequest) -> None:
         """Refused even with --warn-only: forwarding a request Sentinel may have misread would defeat every other rule."""
         violation = InvariantViolation(rule="malformed_request", severity="high", message=f"Outbound request refused: {exc}.",
@@ -539,8 +572,7 @@ class _ProxyHandler(socketserver.BaseRequestHandler):
         proxy._record_violations(scheme=scheme, method="?", host=host, port=port, path="/", body_bytes=0,
                                  violations=[violation], blocked=True, overhead_us=0)
         try:
-            _send_http_error(sock, 403, "Forbidden", {"error": "mcp_sentinel_blocked", "message": violation.message,
-                                                      "violations": [violation.to_dict()]})
+            _send_blocked(sock, [violation])
         except OSError:
             pass
 
@@ -562,16 +594,7 @@ class _ProxyHandler(socketserver.BaseRequestHandler):
                 overhead_us=(time.perf_counter_ns() - t0) // 1000,
             )
             if blocked:
-                _send_http_error(
-                    client_sock,
-                    403,
-                    "Forbidden",
-                    {
-                        "error": "mcp_sentinel_blocked",
-                        "message": violations[0].message,
-                        "violations": [v.to_dict() for v in violations],
-                    },
-                )
+                _send_blocked(client_sock, violations)
                 return
 
         # Acknowledge tunnel establishment.
@@ -585,7 +608,7 @@ class _ProxyHandler(socketserver.BaseRequestHandler):
                 port=port,
                 tls_inspected=False,
             )
-            with socket.create_connection((host, port), timeout=20.0) as upstream:
+            with open_tunnel(host, port) as upstream:
                 _relay_raw_bidirectional(client_sock, upstream)
             return
 
@@ -643,16 +666,7 @@ class _ProxyHandler(socketserver.BaseRequestHandler):
                     overhead_us=overhead_us,
                 )
                 if blocked:
-                    _send_http_error(
-                        tls_client,
-                        403,
-                        "Forbidden",
-                        {
-                            "error": "mcp_sentinel_blocked",
-                            "message": violations[0].message,
-                            "violations": [v.to_dict() for v in violations],
-                        },
-                    )
+                    _send_blocked(tls_client, violations)
                     return
             else:
                 proxy.recorder.record(
@@ -671,16 +685,17 @@ class _ProxyHandler(socketserver.BaseRequestHandler):
             # Forward clean request to real upstream TLS server with certificate verification.
             upstream_ctx = proxy.upstream_ssl_context()
             raw_out = _build_outbound_request(inner_method, inner_target, forward_headers, inner_body)
-            with socket.create_connection((host, port), timeout=20.0) as raw_up:
-                with upstream_ctx.wrap_socket(raw_up, server_hostname=host) as tls_up:
-                    tls_up.sendall(raw_out)
-                    while True:
-                        chunk = tls_up.recv(65536)
-                        if not chunk:
-                            break
-                        tls_client.sendall(chunk)
+            with _connect_upstream(host, port, "https", upstream_ctx) as tls_up:
+                tls_up.sendall(raw_out)
+                while True:
+                    chunk = tls_up.recv(65536)
+                    if not chunk:
+                        break
+                    tls_client.sendall(chunk)
         except UnsafeRequest as exc:
             self._refuse_unsafe(proxy, tls_client, "https", host, port, exc)
+        except UpstreamError as exc:
+            self._report_upstream_error(proxy, tls_client, "https", host, port, exc)
         finally:
             try:
                 tls_client.close()
@@ -745,16 +760,7 @@ class _ProxyHandler(socketserver.BaseRequestHandler):
                 overhead_us=overhead_us,
             )
             if blocked:
-                _send_http_error(
-                    client_sock,
-                    403,
-                    "Forbidden",
-                    {
-                        "error": "mcp_sentinel_blocked",
-                        "message": violations[0].message,
-                        "violations": [v.to_dict() for v in violations],
-                    },
-                )
+                _send_blocked(client_sock, violations)
                 return
         else:
             proxy.recorder.record(
@@ -771,7 +777,12 @@ class _ProxyHandler(socketserver.BaseRequestHandler):
             )
 
         raw_out = _build_outbound_request(method, path, forward_headers, body)
-        with socket.create_connection((host, port), timeout=20.0) as upstream:
+        try:
+            upstream_conn = _connect_upstream(host, port, "http")
+        except UpstreamError as exc:
+            self._report_upstream_error(proxy, client_sock, "http", host, port, exc)
+            return
+        with upstream_conn as upstream:
             upstream.sendall(raw_out)
             while True:
                 chunk = upstream.recv(65536)

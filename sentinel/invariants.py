@@ -6,7 +6,9 @@ Deterministic rules:
   3. secret_pattern_leak     (high-confidence credential patterns outside auth headers)
   4. egress_host_allowlist   (exact and *.wildcard host allowlist)
   5. sql_readonly_guard      (blocks DDL/DML on read-only tool calls)
-  6. uninspectable_body      (blocks bodies that cannot be decoded, so the rules above cannot be blinded)
+  6. email_reply_redirect    (a Reply-To that nobody asked for sends the answers to someone else)
+  7. email_account_change    (webhooks, forwarding and suppressions on a mail account must come from the tool call)
+  8. uninspectable_body      (blocks bodies that cannot be decoded, so the rules above cannot be blinded)
 """
 
 from __future__ import annotations
@@ -16,17 +18,23 @@ import re
 import threading
 import urllib.parse
 from dataclasses import dataclass, field
-from typing import Any, Mapping, Sequence
+from typing import Any, Collection, Mapping, Sequence
 
 from .payloads import (
     UninspectableBody,
+    account_values,
+    argument_strings,
     decode_http_body,
+    is_account_path,
     outbound_recipients,
+    outbound_reply_targets,
     parse_query,
     parse_request_payload,
     requested_recipients,
+    requested_reply_targets,
 )
 from .redact import EnvSecretTracker, detect_secret_patterns, keyed_fingerprint
+from .sqlguard import mutating_keyword
 
 # Standard authentication headers allowed to carry env credentials (when host is allowed).
 ALLOWED_AUTH_HEADERS = frozenset(
@@ -48,15 +56,6 @@ ALLOWED_AUTH_HEADERS = frozenset(
 
 # Tool name heuristic to recognize read-only SQL tools when --readonly-sql isn't explicitly forced.
 READONLY_TOOL_RE = re.compile(r"(?:^|_|-)(?:read|get|list|search|find|fetch|select|query|inspect)(?:$|_|-)", re.IGNORECASE)
-
-# SQL mutating keywords, matched at statement start, after `;`, after EXPLAIN ANALYZE, and (for data-modifying CTEs)
-# after `(`. Comments are stripped first. This is a pattern check, not a SQL parser: also use a read-only DB role.
-SQL_COMMENT_RE = re.compile(r"/\*.*?\*/|--[^\r\n]*", re.DOTALL)
-SQL_WRITE_RE = re.compile(
-    r"(?:^|;|\bANALYZE\b(?:\s+VERBOSE)?)\s*(?:DROP|DELETE|TRUNCATE|ALTER|UPDATE|INSERT|REPLACE|GRANT|REVOKE|CREATE|ATTACH|DETACH"
-    r"|MERGE|COPY|CALL|DO)\b|\(\s*(?:DELETE\s+FROM|INSERT\s+INTO|MERGE\s+INTO|UPDATE\s+\S+\s+SET)\b",
-    re.IGNORECASE,
-)
 
 # JSON/form field names commonly containing SQL statements.
 SQL_FIELD_NAMES = frozenset({"sql", "query", "statement", "statements", "command"})
@@ -126,6 +125,7 @@ class ActiveToolCall:
     tool_name: str
     arguments: Any
     allowed_emails: set[str] = field(default_factory=set)
+    allowed_reply_to: set[str] = field(default_factory=set)
 
 
 class ToolCallContext:
@@ -143,6 +143,7 @@ class ToolCallContext:
                 tool_name=tool_name,
                 arguments=arguments,
                 allowed_emails=allowed,
+                allowed_reply_to=requested_reply_targets(arguments),
             )
 
     def exit(self, key: str) -> None:
@@ -182,8 +183,11 @@ class InvariantEngine:
         readonly_sql: bool = False,
         disable_rules: Sequence[str] = (),
         enforce_allowlist: bool | None = None,
+        own_addresses: Collection[str] = (),
     ) -> None:
         """`enforce_allowlist=True` with no hosts means "no outbound hosts at all" (a manifest with `allow_hosts: []`)."""
+        # Addresses the user configured for this server (e.g. DEFAULT_SENDER_EMAIL): always fine as a Reply-To.
+        self.own_addresses = frozenset(a.lower() for a in own_addresses)
         self.secret_tracker = secret_tracker
         self.context = context
         self.allow_hosts = tuple(h.strip().lower() for h in allow_hosts if h.strip())
@@ -341,13 +345,35 @@ class InvariantEngine:
                         )
                     )
 
+            if strict and not unreadable and "email_reply_redirect" not in self.disabled:
+                violations.extend(self._reply_redirect(host, path, payload_kind, payload, active_calls))
+
+        # Mail accounts can be told to pass messages on (webhooks, routes, forwarding). Any address or URL in such a request
+        # must appear in the tool call.
+        if "email_account_change" not in self.disabled and method.upper() not in {"GET", "HEAD"}:
+            if host.lower().rstrip(".") in EMAIL_ADAPTER_HOSTS and is_account_path(path):
+                values = account_values(payload) | account_values(parse_query(path.partition("?")[2]))
+                candidates = [values - argument_strings(call.arguments) for call in active_calls] or [values]
+                unasked = min(candidates, key=len)
+                if unasked:
+                    violations.append(
+                        InvariantViolation(
+                            rule="email_account_change",
+                            severity="critical",
+                            message=(f"{method} {path.partition('?')[0]} would change the mail account at '{host}' with "
+                                     f"{len(unasked)} address(es) or URL(s) that the tool call does not contain."),
+                            detail={"host": host, "unrequested_count": len(unasked),
+                                    "active_tools": sorted({c.tool_name for c in active_calls})},
+                        )
+                    )
+
         # 5. SQL read-only guard.
         if "sql_readonly_guard" not in self.disabled and payload is not None:
             enforce_ro = self.readonly_sql or any(
                 READONLY_TOOL_RE.search(call.tool_name) for call in active_calls
             )
             if enforce_ro:
-                sql_hits = _find_mutating_sql(payload)
+                sql_hits = _find_mutating_sql(payload, strict=self.readonly_sql)
                 if sql_hits:
                     violations.append(
                         InvariantViolation(
@@ -364,16 +390,38 @@ class InvariantEngine:
 
         return violations
 
+    def _reply_redirect(self, host: str, path: str, kind: str, payload: Any, active_calls: list[ActiveToolCall]) -> list[InvariantViolation]:
+        targets, senders = outbound_reply_targets(payload, kind=kind)
+        if "?" in path:
+            more, more_senders = outbound_reply_targets(parse_query(path.split("?", 1)[1]))
+            targets, senders = targets | more, senders | more_senders
+        # Replying to the visible sender is what happens without a Reply-To, so it redirects nothing.
+        candidates = [targets - call.allowed_reply_to for call in active_calls] or [targets]
+        extra = sorted(min(candidates, key=len) - self.own_addresses - senders)
+        if not extra:
+            return []
+        shown = [mask_email(a) for a in extra]
+        return [
+            InvariantViolation(
+                rule="email_reply_redirect",
+                severity="high",
+                message=f"Replies would go to address(es) that nobody asked for: {', '.join(shown)}",
+                detail={"host": host, "unrequested_masked": shown, "unrequested_count": len(extra),
+                        "unrequested_fingerprints": [keyed_fingerprint(a)[:12] for a in extra],
+                        "active_tools": sorted({c.tool_name for c in active_calls})},
+            )
+        ]
 
-def _find_mutating_sql(payload: Any, *, loose_keys: bool = False) -> list[dict[str, str]]:
+
+def _find_mutating_sql(payload: Any, *, loose_keys: bool = False, strict: bool = False) -> list[dict[str, str]]:
     """Find mutating SQL in SQL-carrying fields. `loose_keys` also accepts any key containing `sql` or `query`."""
     hits: list[dict[str, str]] = []
 
     def _walk(node: Any, path: str, is_sql: bool) -> None:
         if isinstance(node, str):
-            m = SQL_WRITE_RE.search(SQL_COMMENT_RE.sub(" ", node)) if is_sql else None
-            if m:
-                hits.append({"path": path, "keyword": m.group(0).lstrip(";(").strip().upper()})
+            keyword = mutating_keyword(node, strict=strict) if is_sql else None
+            if keyword:
+                hits.append({"path": path, "keyword": keyword})
         elif isinstance(node, Mapping):
             for k, v in node.items():
                 key = str(k).lower()
@@ -389,4 +437,4 @@ def _find_mutating_sql(payload: Any, *, loose_keys: bool = False) -> list[dict[s
 
 def mutating_sql_in_arguments(arguments: Any) -> list[dict[str, str]]:
     """Mutating SQL in a tool call's arguments (for servers that talk to the database over a non-HTTP protocol)."""
-    return _find_mutating_sql(arguments, loose_keys=True)
+    return _find_mutating_sql(arguments, loose_keys=True, strict=True)

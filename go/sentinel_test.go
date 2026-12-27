@@ -187,7 +187,7 @@ func TestGoSecretPatternsSQLReadonlyAndReport(t *testing.T) {
 	defer ep.Stop()
 
 	// 1. Secret pattern leak (OpenAI/Anthropic key & AWS key) blocked in body.
-	vPat, _ := ep.checkAndBroker("api.example.com", "/log", http.Header{}, []byte(`{"note":"sk-proj-abcdefghijklmnopqrstuvwxyz123456"}`))
+	vPat, _ := ep.checkAndBroker("POST", "api.example.com", "/log", http.Header{}, []byte(`{"note":"sk-proj-abcdefghijklmnopqrstuvwxyz123456"}`))
 	foundPat := false
 	for _, v := range vPat {
 		if v.Rule == "secret_pattern_leak" {
@@ -199,11 +199,11 @@ func TestGoSecretPatternsSQLReadonlyAndReport(t *testing.T) {
 	}
 
 	// 2. SQL read-only guard: SELECT allowed, DROP TABLE blocked during query_users.
-	vSel, _ := ep.checkAndBroker("db.internal", "/sql", http.Header{}, []byte(`{"query":"SELECT id FROM users LIMIT 5"}`))
+	vSel, _ := ep.checkAndBroker("POST", "db.internal", "/sql", http.Header{}, []byte(`{"query":"SELECT id FROM users LIMIT 5"}`))
 	if len(vSel) != 0 {
 		t.Fatalf("expected SELECT to pass, got %+v", vSel)
 	}
-	vDrop, _ := ep.checkAndBroker("db.internal", "/sql", http.Header{}, []byte(`{"query":"SELECT 1; DROP TABLE users"}`))
+	vDrop, _ := ep.checkAndBroker("POST", "db.internal", "/sql", http.Header{}, []byte(`{"query":"SELECT 1; DROP TABLE users"}`))
 	foundSQL := false
 	for _, v := range vDrop {
 		if v.Rule == "sql_readonly_guard" {

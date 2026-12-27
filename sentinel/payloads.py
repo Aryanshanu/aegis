@@ -17,6 +17,9 @@ import zlib
 from typing import Any, Iterator, Mapping
 
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
+# One complete address. Wider than EMAIL_RE, which searches free text: allows the RFC 5322 characters (pat.o'brien@, r&d@)
+# and international domain names.
+ADDRESS_RE = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~\-]+@(?:[^\W_](?:[\w\-]*[^\W_])?\.)+[^\W\d_][\w\-]*")
 MAX_DECODED_BYTES = 64 * 1024 * 1024
 
 _AT_SIGNS = ("@", "\uff20", "\ufe6b")  # ASCII, fullwidth and small commercial at
@@ -185,7 +188,7 @@ def parse_addresses(text: str) -> tuple[set[str], list[str], bool]:
             continue
         angle = _ANGLE.search(part)
         addr = (angle.group(1) if angle else part).strip()
-        if EMAIL_RE.fullmatch(addr):
+        if ADDRESS_RE.fullmatch(addr):
             found.add(addr.lower())
             loose_words = False if angle else loose_words  # `Smith, Alice <alice@...>` without quotes
         elif any(at in part for at in _AT_SIGNS):
@@ -225,6 +228,112 @@ def requested_recipients(arguments: Any) -> set[str]:
 
     walk(arguments, "")
     return allowed
+
+
+def _all_values(node: Any, key: str = "") -> Iterator[tuple[str, str]]:
+    """Every string in a JSON value with the key it belongs to, looking inside strings that hold JSON themselves."""
+    if isinstance(node, str):
+        yield key, node
+        if node.lstrip()[:1] in ("{", "["):
+            try:
+                yield from _all_values(json.loads(node), key)
+            except (ValueError, RecursionError):
+                pass
+    elif isinstance(node, Mapping):
+        for k, v in node.items():
+            yield from _all_values(v, str(k))
+    elif isinstance(node, list):
+        for item in node:
+            yield from _all_values(item, key)
+
+
+def requested_reply_targets(arguments: Any) -> set[str]:
+    """Addresses that the tool call gives as an address, in any field, including the sender and reply-to fields."""
+    out: set[str] = set()
+    for key, value in _all_values(arguments):
+        addrs, _, only_list = parse_addresses(value)
+        if only_list and _norm(key) not in _CONTENT_KEYS:
+            out |= addrs
+    return out
+
+
+def is_reply_key(key: str) -> bool:
+    """ReplyTo, reply_to_list, h:Reply-To, ReturnPath, Disposition-Notification-To... but not In-Reply-To (a message id)."""
+    name = _norm(key)
+    if "inreplyto" in name:
+        return False
+    return "replyto" in name or name.endswith(("returnpath", "dispositionnotificationto", "returnreceiptto"))
+
+
+def outbound_reply_targets(payload: Any, *, kind: str = "json") -> tuple[set[str], set[str]]:
+    """(addresses that replies or receipts would go to, visible sender addresses) of an outgoing mail request."""
+    targets: set[str] = set()
+    senders: set[str] = set()
+
+    def add(out: set[str], value: Any) -> None:
+        for _, text in _all_values(value):
+            addrs, unreadable, _ = parse_addresses(text)
+            out |= addrs | {part.strip().lower() for part in unreadable}
+
+    def field(name: str, value: Any) -> None:
+        if is_reply_key(name):
+            add(targets, value)
+        elif _words(name)[:1] == ["from"]:
+            add(senders, value)
+
+    def mime(raw: bytes) -> None:
+        for name, value in email.message_from_bytes(raw, policy=email.policy.compat32).items():
+            field(name, str(value))
+
+    def walk(node: Any) -> None:
+        if isinstance(node, Mapping):
+            lowered = {str(k).lower(): v for k, v in node.items()}
+            if isinstance(lowered.get("name"), str) and "value" in lowered:
+                field(lowered["name"], lowered["value"])
+            for k, v in node.items():
+                key = _norm(str(k))
+                if key in _TEMPLATE_KEYS:
+                    continue
+                field(str(k), v)
+                raw = _maybe_mime(v) if isinstance(v, str) and key in _MIME_FIELDS else None
+                if raw is not None:
+                    mime(raw)
+                walk(v)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    if kind == "mime" and isinstance(payload, str):
+        mime(payload.encode("utf-8", "replace"))
+    else:
+        walk(payload)
+    return targets, senders
+
+
+# --- Account settings ---------------------------------------------------------------------------------------------
+
+_ACCOUNT_PATH = re.compile(
+    r"/(?:webhooks?|routes?|forwardingaddresses|autoforwarding|filters|sendas|delegates|suppressions?|servers?|triggers|parse"
+    r"|event|inbound|domains|senders|unsubscribes|bounces)(?:/|$)",
+    re.IGNORECASE,
+)
+
+
+def is_account_path(path: str) -> bool:
+    return bool(_ACCOUNT_PATH.search(urllib.parse.unquote(path.partition("?")[0])))
+
+
+def account_values(payload: Any) -> set[str]:
+    """URLs and email addresses in a request that changes account settings."""
+    return {_canonical_value(v) for _, v in _all_values(payload) if "://" in v or any(at in v for at in _AT_SIGNS)}
+
+
+def argument_strings(arguments: Any) -> set[str]:
+    return {_canonical_value(v) for _, v in _all_values(arguments)}
+
+
+def _canonical_value(value: str) -> str:
+    return value.strip().rstrip("/").lower()
 
 
 def _mime_recipients(raw: bytes) -> Iterator[tuple[str, str]]:

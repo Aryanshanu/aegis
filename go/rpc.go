@@ -101,7 +101,7 @@ func (in *rpcInspector) clientMessage(m any) map[string]any {
 		})
 		if in.readonlySQL {
 			var hits []string
-			findMutatingSQL(args, "", true, &hits)
+			findMutatingSQL(args, "", true, true, &hits)
 			if len(hits) > 0 {
 				in.rec.Record("tool_call_blocked", map[string]any{"tool_name": toolName, "blocked": true, "rules": []string{"sql_readonly_guard"}, "hits": hits})
 				fmt.Fprintf(os.Stderr, "[mcp-sentinel] BLOCKED [sql_readonly_guard] mutating SQL in arguments of %s\n", toolName)
