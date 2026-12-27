@@ -27,6 +27,8 @@ Sentinel is built to stop that kind of attack in two independent places:
 | Imported file changed after you approved it | ❌ got through | ❌ got through | ✅ stopped |
 | Tool instructions swapped in the middle of a session | ❌ got through | ❌ got through | ✅ stopped |
 
+**[Watch the attacks replayed, and try the check in your browser](https://aryanshanu.github.io/mcp-sentinel/)**
+
 [See all nine attacks, how they were measured, and run them yourself](docs/BEFORE_AFTER.md).
 
 ## See it work in one minute

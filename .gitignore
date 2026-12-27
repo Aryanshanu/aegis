@@ -38,3 +38,6 @@ mcp-sentinel
 .idea/
 .env
 .env.*
+
+# Built project page
+_site/
