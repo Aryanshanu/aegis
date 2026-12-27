@@ -10,7 +10,7 @@ const text = async (url) => {
 const ready = (async () => {
   const py = await loadPyodide();
   py.FS.mkdirTree("/app/sentinel");
-  for (const f of ["__init__.py", "invariants.py", "payloads.py", "redact.py"]) {
+  for (const f of JSON.parse(await text("./sentinel/files.json"))) {
     py.FS.writeFile(`/app/sentinel/${f}`, await text(`./sentinel/${f}`));
   }
   py.FS.writeFile("/app/live.py", await text("./live.py"));

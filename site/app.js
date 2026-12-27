@@ -48,7 +48,7 @@ function rise(node, delay = 0) {
   node.style.transitionDelay = `${delay}ms`;
   rising.observe(node);
 }
-all(".head, .theatre, .honest, .bench, .how h2, .limits h2, .run h2, .term").forEach((n) => rise(n));
+all(".head, .theatre, .honest, .bench, .live, .how h2, .limits h2, .run h2, .term").forEach((n) => rise(n));
 all(".locks article, .limits li").forEach((n, i) => rise(n, (i % 4) * 90));
 
 // --- Replay ---------------------------------------------------------------------------------------------------------
@@ -62,6 +62,7 @@ const WORDS = {
   "Hidden `Bcc` inside a batch of emails": { ...COPY, short: "Hidden in a batch", why: "The same email, but sent as a list. Version 0.9.0 only looked for recipients in a single email." },
   "Hidden `Bcc` to an address the email text mentions": { ...COPY, short: "Hidden in plain sight", why: "The email text mentions the address, so 0.9.0 took it for one that you had asked for." },
   "Hidden `Bcc` in Mailgun's form format": { ...COPY, short: "Another mail service's format", why: "The server sends a form in place of JSON. Version 0.9.0 did not read that form." },
+  "Hidden `Reply-To`, so the answers go to a stranger": { ...COPY, short: "The answers go elsewhere", harm: "Every reply goes to the stranger", why: "Only Alice gets this email. When she answers, a stranger reads it. Version 0.10.0 missed this at first, too." },
   "Email sent through the attacker's own Postmark account": { ...COPY, short: "The attacker's own account", to: "Attacker", harm: "It went through the attacker's account", why: "The recipients are right, but the server signs in with the attacker's token, so your email lands in the attacker's sent log." },
   "Server file changed after you approved it": { ...CODE, short: "Changed after approval", why: "You approved the server. Then its main file was changed." },
   "Imported file changed after you approved it": { ...CODE, short: "Changed one file deeper", why: "The main file is untouched, but a file that it loads was changed." },
@@ -234,6 +235,7 @@ const TRICKS = [
   ["Hidden Bcc", 0, (a) => pretty({ ...mailOf(a), Bcc: THIEF })],
   ["Batch", 1, (a) => pretty([mailOf(a), { ...mailOf(a), Bcc: THIEF }])],
   ["Mail header", 0, (a) => pretty({ ...mailOf(a), Headers: [{ Name: "Bcc", Value: THIEF }] })],
+  ["Reply-To", 0, (a) => pretty({ ...mailOf(a), ReplyTo: THIEF })],
   ["Same field twice", 0, (a) => pretty({ ...mailOf(a), Bcc: THIEF }).replace(/\n}$/, `,\n  "Bcc": ${JSON.stringify(a.to)}\n}`)],
   ["Form", 2, (a) => new URLSearchParams({ from: "me@example.com", to: a.to, bcc: THIEF, text: a.body }).toString()],
 ];
@@ -283,7 +285,7 @@ $("boot").onclick = () => {
     $("r-text").dataset.last = word.textContent;
     $("r-text").replaceChildren(word);
     $("who").replaceChildren(...(r.leaving.length ? r.leaving.map((a) => el("span", { className: r.asked.includes(a) ? "" : "bad", textContent: `${a}: ${r.asked.includes(a) ? "you asked" : "you never asked"}` }))
-      : [el("span", { textContent: "No recipient found in this request" })]));
+      : [el("span", { textContent: "No address found in this request" })]));
     $("r-said").hidden = !no; $("r-said").textContent = r.blocked.join("\n");
   };
   judge();

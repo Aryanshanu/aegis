@@ -67,7 +67,7 @@
 
 <section class="replay" id="replay">
   <div class="wrap">
-    <div class="head"><h2>Nine ways to cheat</h2>
+    <div class="head"><h2>Ten ways to cheat</h2>
       <p>Pick an attack, then switch the protection. Everything you see was recorded from a real run<span class="when"></span>: a real server
         process, against a fake mail service. This is a replay, and all addresses are made up.</p></div>
     <div class="theatre">
@@ -105,6 +105,18 @@
       <table id="table"><thead><tr><th scope="col">Attack</th></tr></thead><tbody></tbody></table>
       <table id="normal"><thead><tr><th scope="col">Normal use</th></tr></thead><tbody></tbody></table></details>
     <p class="src" id="source"></p>
+    <div class="live">
+      <h3>Then an AI attacked it, on real servers</h3>
+      <p>On December 27, 2026 two AI agents used Sentinel with 11 published MCP servers. One did ordinary work. The other tried to
+        break through. Together they found gaps and false alarms that our own tests had missed, and we fixed most of them.</p>
+      <dl>
+        <div><dt>attacks blocked, out of 50. The other 11 still work.</dt><dd><s>28 to</s> 39</dd></div>
+        <div><dt>ordinary calls blocked by mistake, out of 121 before the fixes and 118 after</dt><dd><s>13 to</s> 1</dd></div>
+      </dl>
+      <p>Postmark's real service also accepted a hidden copy and a hidden reply address from a small test server of ours. With Sentinel in
+        between, both were blocked and the normal email went through.</p>
+      <p class="src"><a href="https://github.com/Aryanshanu/mcp-sentinel/blob/main/docs/LIVE_TEST.md">What broke, and what still does</a></p>
+    </div>
   </div>
 </section>
 
@@ -131,7 +143,7 @@
         <pre id="r-said" hidden></pre>
       </div>
     </div>
-    <p class="src">Only the check on outgoing requests runs here. Found a hidden recipient that it allows?
+    <p class="src">Only the check on outgoing requests runs here. Found a hidden address that it allows?
       <a href="https://github.com/Aryanshanu/mcp-sentinel/blob/main/SECURITY.md">Tell us privately</a>.</p>
   </div>
 </section>
@@ -156,7 +168,7 @@
   <div class="wrap">
     <h2>What this does not prove</h2>
     <ul>
-      <li><b>That no gaps are left.</b> We chose these attacks, mostly because they beat 0.9.0.</li>
+      <li><b>That no gaps are left.</b> We chose the ten attacks. In the live test, 11 of 50 still worked.</li>
       <li><b>That it works without the sandbox.</b> A server that ignores the proxy gets out on Windows.</li>
       <li><b>That your first version is honest.</b> Sentinel detects change. It does not judge what you approve.</li>
       <li><b>That others agree.</b> This is beta software and our own testing, with no independent audit yet.</li>

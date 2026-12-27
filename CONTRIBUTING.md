@@ -43,7 +43,7 @@ then trim it to the least the server needs. In the pull request, say which serve
 | `sentinel/broker.py` | Credential placeholders |
 | `sentinel/sandbox.py` | Linux, macOS and Docker isolation |
 | `sentinel/remote.py`, `ui.py`, `localhttp.py` | Local HTTP services |
-| `lab/` | The bad server and the nine attacks. [How to add one](lab/README.md#add-an-attack) |
+| `lab/` | The bad server and the ten attacks. [How to add one](lab/README.md#add-an-attack) |
 | `go/` | The Go version |
 | `site/`, `scripts/build_site.py` | The project page. Preview: `python scripts/build_site.py _site && python -m http.server -d _site` |
 

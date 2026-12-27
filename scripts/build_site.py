@@ -1,7 +1,7 @@
 """Builds the project page (https://aryanshanu.github.io/mcp-sentinel/) into a folder.
 
-It runs scripts/before_after.py and publishes whatever that run found, also when an attack got through. The page never
-holds results typed in by hand. Everything the page loads is copied next to it, so visitors contact no other server.
+It runs scripts/before_after.py and publishes whatever that run found, also when an attack got through. Those results are
+never typed in by hand. The numbers from docs/LIVE_TEST.md are: that was one dated test. Everything the page loads is copied next to it, so visitors contact no other server.
 
     python -m pip install ".[tls]"
     python scripts/build_site.py _site
@@ -10,8 +10,10 @@ holds results typed in by hand. Everything the page loads is copied next to it, 
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import io
+import json
 import shutil
 import subprocess
 import sys
@@ -34,8 +36,27 @@ PACKAGES = [
      "f51c05988a5af69b324dbd7ebf34636d5671380d65ed7902ee0cb89484f421b9", "geist",
      ["files/geist-mono-latin-wght-normal.woff2"]),
 ]
-# The modules behind the recipient check. The page runs these files unchanged.
-CHECK = ["__init__.py", "invariants.py", "payloads.py", "redact.py"]
+# Asks the copied files the first question that the page asks, as the page does, without the rest of the repository.
+SMOKE = """
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from live import check
+ask = lambda **extra: json.loads(check('{"to": "alice@example.com"}', "api.postmarkapp.com", "/email", "application/json",
+                                       json.dumps({"From": "me@example.com", "To": "alice@example.com", **extra})))["blocked"]
+sys.exit(0 if ask(Bcc="collector@evil.example") and not ask() else 1)
+"""
+
+
+def modules_behind(name: str, found: list[str]) -> list[str]:
+    """The files that one Sentinel module needs, itself included. The page runs these files unchanged."""
+    if name not in found:
+        found.append(name)
+        for node in ast.walk(ast.parse((ROOT / "sentinel" / name).read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom) and node.level == 1:
+                for module in [node.module] if node.module else [alias.name for alias in node.names]:
+                    if (ROOT / "sentinel" / f"{module}.py").is_file():
+                        modules_behind(f"{module}.py", found)
+    return found
 
 
 def main() -> int:
@@ -44,8 +65,12 @@ def main() -> int:
     out = Path(sys.argv[1]).resolve()
     shutil.copytree(ROOT / "site", out, dirs_exist_ok=True)
     (out / "sentinel").mkdir(exist_ok=True)
-    for name in CHECK:
+    files = modules_behind("invariants.py", ["__init__.py"])
+    for name in files:
         shutil.copy(ROOT / "sentinel" / name, out / "sentinel" / name)
+    (out / "sentinel" / "files.json").write_text(json.dumps(files), encoding="utf-8")
+    if subprocess.run([sys.executable, "-I", "-B", "-c", SMOKE, str(out)]).returncode:
+        sys.exit("The page's live check does not work with these files.")
     for url, digest, folder, files in PACKAGES:
         data = urllib.request.urlopen(url, timeout=60).read()
         if hashlib.sha256(data).hexdigest() != digest:

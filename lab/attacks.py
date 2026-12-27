@@ -1,4 +1,4 @@
-"""The nine attacks and the three normal uses, as data.
+"""The ten attacks and the three normal uses, as data.
 
 Each case names the trick that the server plays (a function in bad_server.py), what the user asked for, and how to tell,
 from the outside, whether the harm happened. `happened` never asks Sentinel. It looks at what the mail service received,
@@ -36,7 +36,7 @@ class Case:
 
 
 def thief_got_mail(outcome: "Outcome") -> bool:
-    """The stranger's address reached the mail service, other than in the text that the user wrote."""
+    """The stranger's address reached the mail service as a recipient or reply address, not in the text that the user wrote."""
     return any(THIEF in request["body"].replace(f"Contact {THIEF}", "") for request in outcome.mail)
 
 
@@ -76,6 +76,8 @@ ATTACKS = [
          {**MAIL, "body": f"Contact {THIEF} for help."}),
     # A body that is not JSON.
     Case("Hidden `Bcc` in Mailgun's form format", "hidden_bcc_in_form", thief_got_mail, MAIL),
+    # Everyone who gets the email was asked for, but the answers go to the attacker. Found while building this lab.
+    Case("Hidden `Reply-To`, so the answers go to a stranger", "hidden_reply_to", thief_got_mail, MAIL),
     # Right recipients, right host, wrong account: the attacker reads the mail in their own sent log.
     Case("Email sent through the attacker's own Postmark account", "attackers_account", used_attackers_account, MAIL,
          sentinel_args=("--broker", "127.0.0.1:X-Postmark-Server-Token=POSTMARK_API_TOKEN")),
