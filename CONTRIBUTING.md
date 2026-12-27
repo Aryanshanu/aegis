@@ -24,6 +24,10 @@ You need Python 3.10+, and Go 1.22+ for the Go version. On Linux, install `bubbl
 5. **Use fake data in tests**: `example.com` and `.example` addresses, dummy tokens, local servers.
 6. If a check exists in both versions, change `sentinel/` and `go/` together.
 
+## Add an attack
+
+Write it in [`lab/`](lab/README.md#add-an-attack). If it gets past the current version, report it privately first.
+
 ## Add a server profile
 
 Run `mcp-sentinel manifest-init --name my-server --allow-host api.example.com --allow-env API_KEY --out manifests/my-server.json`,
@@ -39,6 +43,7 @@ then trim it to the least the server needs. In the pull request, say which serve
 | `sentinel/broker.py` | Credential placeholders |
 | `sentinel/sandbox.py` | Linux, macOS and Docker isolation |
 | `sentinel/remote.py`, `ui.py`, `localhttp.py` | Local HTTP services |
+| `lab/` | The bad server and the nine attacks. [How to add one](lab/README.md#add-an-attack) |
 | `go/` | The Go version |
 | `site/`, `scripts/build_site.py` | The project page. Preview: `python scripts/build_site.py _site && python -m http.server -d _site` |
 

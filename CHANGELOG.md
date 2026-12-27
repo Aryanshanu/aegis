@@ -29,7 +29,7 @@ with their tests in [docs/AUDIT.md](docs/AUDIT.md).
 
 ### Proof
 - `scripts/before_after.py` runs the same attacks without Sentinel, on 0.9.0 and on this version. See
-  [docs/BEFORE_AFTER.md](docs/BEFORE_AFTER.md).
+  [docs/BEFORE_AFTER.md](docs/BEFORE_AFTER.md). The attacks live in [lab/](lab/README.md).
 
 ### Upgrading from 0.9.0
 Approve each server again, because pins now cover more files.

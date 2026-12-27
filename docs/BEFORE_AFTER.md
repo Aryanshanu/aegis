@@ -91,7 +91,7 @@ python -m pip install ".[tls]"
 python scripts/before_after.py
 ```
 
-It prints the two tables above, and fails if any result is different. It also runs in our public
+It shows the results above as they come in, and fails if any of them is different. The attacks are in [`lab/`](../lab/README.md), a few lines each. It also runs in our public
 [checks](https://github.com/Aryanshanu/mcp-sentinel/actions/workflows/ci.yml) on every change.
 
 ## What this does not prove
