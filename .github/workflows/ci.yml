@@ -11,6 +11,9 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
+# macOS: every check runs in the single `macos` job below. GitHub is short of macOS runners and cancels any job that
+# waits about 15 minutes for one, so each extra macOS job is another chance for the run to fail without testing anything.
+# retry-unacquired.yml re-queues that job if it still gets no runner.
 jobs:
   python:
     name: Python ${{ matrix.python-version }} (${{ matrix.os }})
@@ -19,15 +22,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
         python-version: ["3.11", "3.13"]
-        exclude:
-          # Ordinary PR/branch runs: one macOS Python version. Full matrix on main and release tags.
-          - os: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && 'none' || 'macos-latest' }}
-            python-version: "3.11"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install optional TLS dependency
@@ -36,10 +35,6 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Check sandbox backend status
         run: python -m sentinel sandbox-status --json
-      - name: Smoke test macOS Seatbelt sandbox
-        if: runner.os == 'macOS'
-        run: |
-          python -m sentinel wrap --name ci-smoke --approve --no-egress-proxy --sandbox seatbelt --state-dir "$RUNNER_TEMP/sentinel_ci" -- python -c "import sys; print('seatbelt-ok', file=sys.stderr)"
       - name: Install and smoke test Linux bubblewrap sandbox
         if: runner.os == 'Linux'
         run: |
@@ -53,12 +48,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version: "1.24"
+          cache: false  # no dependencies, so there is no go.sum to key a cache on
       - name: Run Go tests
         working-directory: go
         run: go test -v ./...
@@ -78,8 +74,8 @@ jobs:
 
   attack-repro:
     # Cases 1-6 of the harmless postmark-mcp reproduction (tests/test_postmark_attack.py).
-    # Linux/macOS: a hard-network sandbox is REQUIRED, so a missing/unusable sandbox fails the job instead
-    # of skipping case 6b. Windows has no native backend: case 6a documents that proxy-ignoring servers
+    # Linux (and the macos job): a hard-network sandbox is REQUIRED, so a missing/unusable sandbox fails the job
+    # instead of skipping case 6b. Windows has no native backend: case 6a documents that proxy-ignoring servers
     # get through there, and the job asserts the status says so.
     name: postmark attack repro (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -87,10 +83,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
       - run: python -m pip install --upgrade pip "cryptography>=42"
@@ -101,8 +97,8 @@ jobs:
           # Ubuntu 24.04 restricts unprivileged user namespaces via AppArmor; bwrap needs them.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || echo "sysctl key not present"
           bwrap --version && pasta --version
-      - name: Require a hard-network sandbox (Linux/macOS)
-        if: runner.os != 'Windows'
+      - name: Require a hard-network sandbox (Linux)
+        if: runner.os == 'Linux'
         run: |
           python -m sentinel sandbox-status --json | tee status.json
           python - <<'PY'
@@ -111,8 +107,8 @@ jobs:
           if not (s["available"] and str(s["net_isolation"]).startswith("hard")):
               sys.exit(f"no hard-network sandbox: {s['backend']} net_isolation={s['net_isolation']}")
           PY
-      - name: "Run attack reproduction (sandbox required on Linux/macOS)"
-        if: runner.os != 'Windows'
+      - name: "Run attack reproduction (sandbox required on Linux)"
+        if: runner.os == 'Linux'
         env:
           SENTINEL_REQUIRE_SANDBOX: "1"
         run: python -m unittest tests.test_postmark_attack -v
@@ -123,31 +119,24 @@ jobs:
   github-mcp-tls:
     # Real third-party Go server (github/github-mcp-server) through Sentinel with a DUMMY token. Settles whether Go
     # trusts Sentinel's per-session CA on each OS (Go on macOS may ignore SSL_CERT_FILE). No secrets involved.
-    name: github-mcp TLS inspection (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    name: github-mcp TLS inspection (ubuntu-latest)
+    runs-on: ubuntu-latest
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            asset: github-mcp-server_Linux_x86_64.tar.gz
-          - os: macos-latest
-            asset: github-mcp-server_Darwin_arm64.tar.gz
     env:
+      ASSET: github-mcp-server_Linux_x86_64.tar.gz
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
       - run: python -m pip install --upgrade pip "cryptography>=42"
       - name: Download and verify github-mcp-server (build attestation)
         run: |
           mkdir -p "$RUNNER_TEMP/ghmcp" && cd "$RUNNER_TEMP/ghmcp"
-          gh release download v2.4.2 --repo github/github-mcp-server --pattern "${{ matrix.asset }}"
-          gh attestation verify "${{ matrix.asset }}" --repo github/github-mcp-server
-          tar -xzf "${{ matrix.asset }}"
+          gh release download v2.4.2 --repo github/github-mcp-server --pattern "$ASSET"
+          gh attestation verify "$ASSET" --repo github/github-mcp-server
+          tar -xzf "$ASSET"
           ls -l
       - name: Probe TLS inspection with a real Go MCP server
         run: python scripts/ghmcp_probe.py "$RUNNER_TEMP/ghmcp/github-mcp-server"
@@ -161,12 +150,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
     env:
       SENTINEL_DNS_PORT: "5354"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
       - run: python -m pip install --upgrade pip "cryptography>=42"
@@ -186,15 +175,8 @@ jobs:
           printf '[Resolve]\nDNS=%s:5354\nDomains=~leak.test\n' "$IP" | sudo tee /etc/systemd/resolved.conf.d/leak-test.conf
           sudo systemctl restart systemd-resolved
           resolvectl query github.com | head -3
-      - name: Point the system resolver at the fake DNS server for leak.test (macOS, /etc/resolver)
-        if: runner.os == 'macOS'
-        run: |
-          IP=$(python -c "import socket;s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.connect(('192.0.2.1',9));print(s.getsockname()[0])")
-          sudo mkdir -p /etc/resolver
-          printf 'nameserver %s\nport 5354\n' "$IP" | sudo tee /etc/resolver/leak.test
-          scutil --dns | grep -A6 leak.test || true
-      - name: "Case 7 (sandbox and resolver control REQUIRED on Linux/macOS)"
-        if: runner.os != 'Windows'
+      - name: "Case 7 (sandbox and resolver control REQUIRED on Linux)"
+        if: runner.os == 'Linux'
         env:
           SENTINEL_REQUIRE_SANDBOX: "1"
           SENTINEL_REQUIRE_DNS_RESOLVER: "1"
@@ -207,10 +189,110 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = "Linux" ]; then
             sudo rm -f /etc/systemd/resolved.conf.d/leak-test.conf && sudo systemctl restart systemd-resolved || true
-          elif [ "$RUNNER_OS" = "macOS" ]; then
-            sudo rm -f /etc/resolver/leak.test || true
           fi
           pkill -f "mcp_sentinel|sentinel wrap" || true
           python -c "import socket; print('github.com ->', socket.gethostbyname('github.com'))" || echo "WARNING: cannot resolve github.com"
           ps aux | grep -E "python|pasta|bwrap" | grep -v grep || echo "no leftover test processes"
         shell: bash
+
+  macos:
+    # Every macOS check on one runner. Each check has its own step and `!cancelled()`, so one failure does not hide the rest.
+    name: macOS (all checks)
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - run: python -m pip install --upgrade pip "cryptography>=42"
+      - name: Python 3.11 - full test suite
+        run: python -m unittest discover -s tests -v
+      - name: Python 3.11 - Seatbelt smoke test
+        if: ${{ !cancelled() }}
+        run: |
+          python -m sentinel wrap --name ci-smoke --approve --no-egress-proxy --sandbox seatbelt --state-dir "$RUNNER_TEMP/sentinel_ci_311" -- python -c "import sys; print('seatbelt-ok', file=sys.stderr)"
+
+      - uses: actions/setup-python@v7
+        if: ${{ !cancelled() }}
+        with:
+          python-version: "3.13"
+      - run: python -m pip install --upgrade pip "cryptography>=42"
+        if: ${{ !cancelled() }}
+      - name: Python 3.13 - full test suite
+        if: ${{ !cancelled() }}
+        run: python -m unittest discover -s tests -v
+      - name: Python 3.13 - Seatbelt smoke test
+        if: ${{ !cancelled() }}
+        run: |
+          python -m sentinel wrap --name ci-smoke --approve --no-egress-proxy --sandbox seatbelt --state-dir "$RUNNER_TEMP/sentinel_ci_313" -- python -c "import sys; print('seatbelt-ok', file=sys.stderr)"
+
+      - name: Require a hard-network sandbox
+        if: ${{ !cancelled() }}
+        run: |
+          python -m sentinel sandbox-status --json | tee status.json
+          python - <<'PY'
+          import json, sys
+          s = json.load(open("status.json"))
+          if not (s["available"] and str(s["net_isolation"]).startswith("hard")):
+              sys.exit(f"no hard-network sandbox: {s['backend']} net_isolation={s['net_isolation']}")
+          PY
+      - name: postmark attack repro (sandbox required)
+        if: ${{ !cancelled() }}
+        env:
+          SENTINEL_REQUIRE_SANDBOX: "1"
+        run: python -m unittest tests.test_postmark_attack -v
+
+      - uses: actions/setup-go@v7
+        if: ${{ !cancelled() }}
+        with:
+          go-version: "1.24"
+          cache: false
+      - name: Go tests
+        if: ${{ !cancelled() }}
+        working-directory: go
+        run: go test -v ./...
+      - name: Go static binary
+        if: ${{ !cancelled() }}
+        working-directory: go
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          go build -trimpath -ldflags="-s -w" -o mcp-sentinel .
+          ./mcp-sentinel version
+
+      - name: github-mcp TLS inspection (attested real Go server, dummy token)
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET: github-mcp-server_Darwin_arm64.tar.gz
+        run: |
+          mkdir -p "$RUNNER_TEMP/ghmcp"
+          (
+            cd "$RUNNER_TEMP/ghmcp"
+            gh release download v2.4.2 --repo github/github-mcp-server --pattern "$ASSET"
+            gh attestation verify "$ASSET" --repo github/github-mcp-server
+            tar -xzf "$ASSET"
+          )
+          python scripts/ghmcp_probe.py "$RUNNER_TEMP/ghmcp/github-mcp-server"
+
+      # Case 7 goes last because it changes the runner's DNS. Not port 5354 here: macOS's own mDNSResponder uses it.
+      - name: Case 7 - point the system resolver at the fake DNS server for leak.test
+        if: ${{ !cancelled() }}
+        run: |
+          IP=$(python -c "import socket;s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.connect(('192.0.2.1',9));print(s.getsockname()[0])")
+          sudo mkdir -p /etc/resolver
+          printf 'nameserver %s\nport 15353\n' "$IP" | sudo tee /etc/resolver/leak.test
+          for _ in $(seq 20); do scutil --dns | grep -q leak.test && break; sleep 0.5; done
+          scutil --dns | grep -A6 leak.test
+      - name: Case 7 - DNS leak (sandbox and resolver control required)
+        if: ${{ !cancelled() }}
+        env:
+          SENTINEL_DNS_PORT: "15353"
+          SENTINEL_REQUIRE_SANDBOX: "1"
+          SENTINEL_REQUIRE_DNS_RESOLVER: "1"
+        run: python -m unittest tests.test_dns_leak -v
+      - name: Case 7 - restore DNS
+        if: always()
+        run: sudo rm -f /etc/resolver/leak.test

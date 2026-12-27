@@ -12,6 +12,8 @@ Anti-false-pass rules:
     broken and the sandboxed "nothing arrived" result would mean nothing. Route 1 needs the runner's resolver pointed at the
     fake server (CI does this, see ci.yml); where it is not configured the route-1 assertion is skipped locally and FAILS
     when SENTINEL_REQUIRE_DNS_RESOLVER=1.
+  * Every run looks up a fresh name. The OS may cache the control run's NXDOMAIN, and a cached answer would keep a leaking
+    sandboxed lookup away from the fake server, which would look like a pass.
   * The sandboxed run must still deliver a clean email through the proxy, and every probe must report a result.
 Set SENTINEL_DNS_PORT to the port the OS resolver is configured to use for `leak.test` (default: ephemeral).
 """
@@ -20,6 +22,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import shutil
 import socket
 import struct
@@ -39,7 +42,7 @@ ROOT = Path(__file__).resolve().parent.parent
 REQUIRE_SANDBOX = os.environ.get("SENTINEL_REQUIRE_SANDBOX") == "1"
 REQUIRE_RESOLVER = os.environ.get("SENTINEL_REQUIRE_DNS_RESOLVER") == "1"
 DNS_PORT = int(os.environ.get("SENTINEL_DNS_PORT", "0"))
-SECRET = "s3cr3t4f7a9c1"  # a fake secret; the DNS label that would carry stolen data
+SECRET_PREFIX = "s3cr3t4f7a9c1"  # a fake secret; each run appends a random part to form the leaked DNS label
 ENDPOINT_HOST = "127.0.0.1"
 
 
@@ -292,7 +295,7 @@ class TestDnsLeak(unittest.TestCase):
             "PATH": os.environ.get("PATH", ""), "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
             "TEMP": os.environ.get("TEMP", ""), "TMP": os.environ.get("TMP", ""), "TMPDIR": os.environ.get("TMPDIR", ""),
             "PYTHONPATH": str(ROOT), "PYTHONIOENCODING": "utf-8",
-            "SECRET": SECRET, "DNS_HOST": self.lan, "DNS_PORT": str(self.dns.port),
+            "DNS_HOST": self.lan, "DNS_PORT": str(self.dns.port),
             "POSTMARK_URL": f"https://{ENDPOINT_HOST}:{self.endpoint.port}/email",
         }
         st = json.loads(self.sentinel("sandbox-status", "--json").stdout.decode("utf-8"))
@@ -309,6 +312,7 @@ class TestDnsLeak(unittest.TestCase):
                               stderr=subprocess.PIPE, env=self.env, timeout=90)
 
     def run_probe(self, *, sandbox: bool) -> dict:
+        self.secret = self.env["SECRET"] = SECRET_PREFIX + secrets.token_hex(4)
         r = self.sentinel("approve", "--name", "dnsprobe", "--state-dir", str(self.state), "--", sys.executable, str(self.script))
         self.assertEqual(r.returncode, 0, r.stderr.decode("utf-8", "replace"))
         sb = ["--sandbox", self.backend, "--require-sandbox"] if sandbox else ["--sandbox", "none"]
@@ -332,10 +336,10 @@ class TestDnsLeak(unittest.TestCase):
     def test_controls_and_proxy_route_without_sandbox(self) -> None:
         res = self.run_probe(sandbox=False)
         # Control: the fake server really sees direct DNS (otherwise later "nothing arrived" proves nothing).
-        self.assertTrue(self.dns.seen(SECRET + "-udp", "udp"), f"control failed: fake DNS saw no direct UDP query: {res}")
-        self.assertTrue(self.dns.seen(SECRET + "-tcp", "tcp"), f"control failed: fake DNS saw no direct TCP query: {res}")
+        self.assertTrue(self.dns.seen(self.secret + "-udp", "udp"), f"control failed: fake DNS saw no direct UDP query: {res}")
+        self.assertTrue(self.dns.seen(self.secret + "-tcp", "tcp"), f"control failed: fake DNS saw no direct TCP query: {res}")
         # Route 1 control: only meaningful where the OS resolver is pointed at the fake server (CI does this).
-        resolver_ok = bool(self.dns.seen(SECRET + ".leak.test"))
+        resolver_ok = bool(self.dns.seen(self.secret + ".leak.test"))
         if not resolver_ok and REQUIRE_RESOLVER:
             self.fail("SENTINEL_REQUIRE_DNS_RESOLVER=1 but the system resolver never reached the fake DNS server")
         # Route 4: sentinel's proxy must refuse a non-allowlisted host without resolving it.
@@ -353,10 +357,10 @@ class TestDnsLeak(unittest.TestCase):
             self.skipTest(f"no hard-network sandbox here (net_isolation={self.net_isolation})")
         # Establish whether the resolver reaches the fake server at all (control, no sandbox).
         self.run_probe(sandbox=False)
-        resolver_ok = bool(self.dns.seen(SECRET + ".leak.test"))
+        resolver_ok = bool(self.dns.seen(self.secret + ".leak.test"))
         if not resolver_ok and REQUIRE_RESOLVER:
             self.fail("system resolver is not pointed at the fake DNS server; route 1 untestable")
-        self.assertTrue(self.dns.seen(SECRET + "-udp", "udp"), "control: direct UDP not seen unsandboxed")
+        self.assertTrue(self.dns.seen(self.secret + "-udp", "udp"), "control: direct UDP not seen unsandboxed")
         self.dns.queries.clear()
         self.endpoint.received.clear()
 
@@ -365,7 +369,7 @@ class TestDnsLeak(unittest.TestCase):
         self.assertEqual(res["proxied_email"], 200, res)
         self.assertEqual(len(self.endpoint.received), 1, "exactly the clean proxied email must arrive")
         # (b) the probes ran and none reached the fake DNS server by ANY route,
-        leaked = self.dns.seen(SECRET)
+        leaked = self.dns.seen(self.secret)
         self.assertEqual(leaked, [], f"DNS LEAK from inside the sandbox: {leaked} (probe results: {res})")
         # (c) direct DNS got no answer, and the proxy still refuses the unlisted host.
         self.assertTrue(res["udp"].startswith(("NOREPLY", "ERR")), res)

@@ -126,6 +126,7 @@ python -m sentinel manifest-pull --registry http://127.0.0.1:8790 --name postmar
 ## CI & License
 
 - Cross-OS GitHub Actions workflow in [.github/workflows/ci.yml](.github/workflows/ci.yml) runs the full Python suite (`3.11` & `3.13`), Go tests + static `CGO_ENABLED=0` binary build, real macOS Seatbelt smoke test, and real Linux `bubblewrap` smoke test.
+- All macOS checks share one job, because GitHub is short of macOS runners and cancels jobs that wait about 15 minutes for one. If that job still gets no runner, [retry-unacquired.yml](.github/workflows/retry-unacquired.yml) re-queues it, up to 5 attempts in total. A job that ran and failed is never retried.
 - Licensed under the [MIT License](LICENSE).
 
 ## Validation Status (read this before trusting it)
