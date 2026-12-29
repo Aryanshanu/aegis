@@ -6,6 +6,7 @@
 - **Protected:** your data in tool calls, your API credentials, your files, and what your AI client is told about tools.
 - **Trusted:** your computer, your MCP client, Sentinel itself, and the hosts that you allow.
 - **Out of scope:** other malware already running as your user, and prompt injection from content that a tool returns.
+  If that makes the AI itself ask for a wrong recipient, Sentinel sees a normal request.
 
 ## Attacks and controls
 
@@ -39,6 +40,7 @@ It has no sandbox, no tool-text scan, and no `remote`, `ui` or `doctor`.
 |---|---|
 | The hidden-BCC attack is stopped | `tests/test_postmark_attack.py`, on Linux, macOS and Windows |
 | The variations found in the 0.9.0 audit are stopped | `tests/test_bypass_regressions.py` and `go/bypass_test.go`, on all three |
+| Rewritten versions of the hidden-recipient attack are stopped | `scripts/disguises.py`: 10,000 random mixes of known disguises, against the check itself, for Python and Go |
 | It works with Postmark's official server | `scripts/postmark_probe.py`, against a fake endpoint |
 | It works with GitHub's official server | `scripts/ghmcp_probe.py`, with a dummy token, on Linux and macOS. Not tested with a real token |
 | It works with published servers, on the real internet and a real database | `scripts/live_test.py`, on Linux. Results in [LIVE_TEST.md](LIVE_TEST.md) |

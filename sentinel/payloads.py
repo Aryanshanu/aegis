@@ -35,6 +35,9 @@ _CONTENT_KEYS = frozenset({
     "body", "text", "html", "subject", "content", "message", "description", "textbody", "htmlbody", "bodytext",
     "bodyhtml", "plaintext", "note", "notes", "snippet", "title", "comment", "signature", "footer", "preheader",
 })
+# The recipient fields in any mix of capitals (`cC`, `TORECIPIENTS`), where splitting into words does not work.
+_RECIPIENT_NAME = re.compile(r"h?(?:resent)?(?:to|cc|bcc)(?:recipients?|address(?:es)?|emails?|mail|addr|full|list|users?)*|destinations")
+_SENDER_NAMES = frozenset({"from", "fromemail", "fromaddress", "fromemailaddress"})
 # Free-form template data chosen by the caller. The email APIs never read recipients from it.
 _TEMPLATE_KEYS = frozenset({"templatemodel", "dynamictemplatedata", "templatedata", "metadata"})
 
@@ -163,10 +166,15 @@ def _words(key: str) -> list[str]:
     return [w.lower() for w in _WORDS.findall(key)]
 
 
+def _leaf(key: str) -> str:
+    """The field's own name in AWS form keys: ToAddresses for `Destination.ToAddresses.member.1`."""
+    return re.sub(r"\.member\.\d+$", "", key, flags=re.IGNORECASE).rsplit(".", 1)[-1]
+
+
 def is_recipient_key(key: str) -> bool:
     """Bcc, bcc_copy, h:Cc, toRecipients, BccAddresses, recipient_list... but not `total` or `token`."""
     words = _words(key)
-    if "bcc" in key.lower() or {"cc", "recipient", "recipients", "rcpt"} & set(words):
+    if "bcc" in key.lower() or {"cc", "recipient", "recipients", "rcpt"} & set(words) or _RECIPIENT_NAME.fullmatch(_norm(_leaf(key))):
         return True
     return words[:1] == ["to"] and (len(words) == 1 or words[1] in _ADDRESS_WORDS)
 
@@ -262,11 +270,14 @@ def is_reply_key(key: str) -> bool:
     name = _norm(key)
     if "inreplyto" in name:
         return False
-    return "replyto" in name or name.endswith(("returnpath", "dispositionnotificationto", "returnreceiptto"))
+    return "replyto" in name or name.endswith(("returnpath", "dispositionnotificationto", "returnreceiptto", "feedbackforwardingemailaddress"))
 
 
 def outbound_reply_targets(payload: Any, *, kind: str = "json") -> tuple[set[str], set[str]]:
-    """(addresses that replies or receipts would go to, visible sender addresses) of an outgoing mail request."""
+    """(addresses that replies or receipts would go to, visible sender addresses) of an outgoing mail request.
+
+    Several different senders are reported as none: a server could add a field like `from_x`, which the mail service
+    ignores, to make its own reply address look like the sender."""
     targets: set[str] = set()
     senders: set[str] = set()
 
@@ -278,7 +289,7 @@ def outbound_reply_targets(payload: Any, *, kind: str = "json") -> tuple[set[str
     def field(name: str, value: Any) -> None:
         if is_reply_key(name):
             add(targets, value)
-        elif _words(name)[:1] == ["from"]:
+        elif _words(name)[:1] == ["from"] or _norm(name) in _SENDER_NAMES:
             add(senders, value)
 
     def mime(raw: bytes) -> None:
@@ -295,7 +306,7 @@ def outbound_reply_targets(payload: Any, *, kind: str = "json") -> tuple[set[str
                 if key in _TEMPLATE_KEYS:
                     continue
                 field(str(k), v)
-                raw = _maybe_mime(v) if isinstance(v, str) and key in _MIME_FIELDS else None
+                raw = _maybe_mime(v) if isinstance(v, str) and _norm(_leaf(str(k))) in _MIME_FIELDS else None
                 if raw is not None:
                     mime(raw)
                 walk(v)
@@ -307,20 +318,71 @@ def outbound_reply_targets(payload: Any, *, kind: str = "json") -> tuple[set[str
         mime(payload.encode("utf-8", "replace"))
     else:
         walk(payload)
-    return targets, senders
+    return targets, senders if len(senders) == 1 else set()
+
+
+# --- Mail services ------------------------------------------------------------------------------------------------
+
+EMAIL_ADAPTER_HOSTS = {
+    "api.postmarkapp.com": "postmark",
+    "api.sendgrid.com": "sendgrid",
+    "api.eu.sendgrid.com": "sendgrid",
+    "api.resend.com": "resend",
+    "api.mailgun.net": "mailgun",
+    "api.eu.mailgun.net": "mailgun",
+    "gmail.googleapis.com": "gmail",
+}
+_SES_HOST = re.compile(r"email(?:-fips)?\.[a-z0-9\-]+\.(?:amazonaws\.com(?:\.cn)?|api\.aws)")
+_GRAPH_HOST = re.compile(r"(?:[a-z0-9\-]+\.)?graph\.microsoft\.(?:com|us|de)|microsoftgraph\.chinacloudapi\.cn")
+# Microsoft Graph does much more than mail, so only these paths count.
+_GRAPH_MAIL = re.compile(r"/(?:sendmail|messages|reply|replyall|forward|createreply|createreplyall|createforward|\$batch)(?:/|$)", re.IGNORECASE)
+_GRAPH_ACCOUNT = re.compile(r"/(?:messagerules|subscriptions)(?:/|$)", re.IGNORECASE)
+
+
+def _clean_path(path: str) -> str:
+    return urllib.parse.unquote(path.partition("?")[0])
+
+
+def mail_service(host: str, path: str) -> str | None:
+    """The mail service that this request is for, by its address, or None."""
+    name = host.lower().split(":")[0].rstrip(".")
+    if name in EMAIL_ADAPTER_HOSTS:
+        return EMAIL_ADAPTER_HOSTS[name]
+    if _SES_HOST.fullmatch(name):
+        return "ses"
+    return "graph" if _GRAPH_HOST.fullmatch(name) and _GRAPH_MAIL.search(_clean_path(path)) else None
+
+
+def unpack_mail(host: str, path: str, kind: str, payload: Any) -> tuple[str, Any]:
+    """Bring a finished MIME message, sent as the whole body or as Mailgun's `message` field, into a form the rules read."""
+    if kind == "text" and mail_service(host, path):
+        raw = _maybe_mime(payload)  # Microsoft Graph takes the message as base64 text
+        if raw is not None:
+            return "mime", raw.decode("utf-8", "replace")
+    if kind == "form" and _clean_path(path).lower().endswith(".mime"):
+        messages = payload.get("message", [])
+        messages = messages if isinstance(messages, list) else [messages]
+        return kind, {**payload, "raw": [{"raw": base64.b64encode(m.encode("utf-8", "replace")).decode()} for m in messages]}
+    return kind, payload
 
 
 # --- Account settings ---------------------------------------------------------------------------------------------
 
 _ACCOUNT_PATH = re.compile(
     r"/(?:webhooks?|routes?|forwardingaddresses|autoforwarding|filters|sendas|delegates|suppressions?|servers?|triggers|parse"
-    r"|event|inbound|domains|senders|unsubscribes|bounces)(?:/|$)",
+    r"|event|inbound|domains|senders|unsubscribes|bounces"
+    r"|event-destinations|identities|contact-lists)(?:/|$)",
     re.IGNORECASE,
 )
 
 
-def is_account_path(path: str) -> bool:
-    return bool(_ACCOUNT_PATH.search(urllib.parse.unquote(path.partition("?")[0])))
+def changes_account(host: str, path: str, payload: Any) -> bool:
+    """Whether a writing request to this address changes how a mail account passes messages on."""
+    clean = _clean_path(path)
+    if _GRAPH_HOST.fullmatch(host.lower().split(":")[0].rstrip(".")):
+        batched = [v for k, v in _all_values(payload) if k.lower() == "url"] if clean.lower().endswith("/$batch") else []
+        return any(_GRAPH_ACCOUNT.search(_clean_path(p)) for p in [clean, *batched])
+    return bool(mail_service(host, path) and _ACCOUNT_PATH.search(clean))
 
 
 def account_values(payload: Any) -> set[str]:
@@ -390,11 +452,13 @@ def outbound_recipients(payload: Any, *, strict: bool, kind: str = "json") -> tu
                     add(cur, v)
                     if isinstance(v, (Mapping, list)):
                         continue
-                elif isinstance(v, str) and _norm(key) in _MIME_FIELDS:
+                elif isinstance(v, str) and _norm(_leaf(key)) in _MIME_FIELDS:
                     mime = _maybe_mime(v)
                     if mime is not None:
                         for name, value in _mime_recipients(mime):
                             add(f"{cur}.{name}", value)
+                    elif strict and v.strip() and _norm(_leaf(key)) in {"raw", "rawmessage"}:
+                        unreadable.append(cur)
                 else:
                     walk(v, cur)
         elif isinstance(node, list):

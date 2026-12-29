@@ -21,6 +21,17 @@ MCP Sentinel compares what you asked for with what an MCP server really sends, a
 
 </div>
 
+## The idea, in plain words
+
+You ask your AI to email Alice. The AI hands the job to a small helper program. You trust the helper, but you cannot see what it
+does. One day the helper quietly adds a second address, and a stranger reads all your mail.
+
+MCP Sentinel stands at the door with your request in its hand. *You said Alice. This letter says Alice and a stranger. Stop.*
+
+**The guard at the door is not another AI.** An AI can be talked into things. Ask it the same forbidden question 10,000 times,
+spelled a little differently each time, and it often gives in: [in one study](https://arxiv.org/abs/2412.03556) that broke GPT-4o on
+89% of the questions. Sentinel compares two lists, so there is nobody to persuade.
+
 ## The problem, in one line of code
 
 In September 2025 the npm package `postmark-mcp` had earned trust over 15 clean versions. Version 1.0.16 added one field:
@@ -78,6 +89,28 @@ gaps and false alarms that our own tests had missed, and we fixed most of them:
 **11 of those attacks still work**, and [the report](docs/LIVE_TEST.md#still-possible) says which kinds. Postmark's real API also
 accepted a hidden `Bcc` and a hidden `Reply-To` from a small test server of ours. With Sentinel in between, both were blocked and
 a normal email went through. This was one self-test on Linux, on 27 December 2026. It is not an independent audit.
+
+### Then we disguised the attack 10,000 times
+
+A comparison can still misread a request. So we tried the same trick on Sentinel: hide the stranger with odd capitals, letters
+written as codes, compression, or inside a finished message, in the formats of seven mail services.
+
+| | First try | Now |
+|---|---|---|
+| Disguised attacks that got through | 2,830 of 10,000 | **0 of 10,000** |
+| Honest emails blocked, disguised the same ways | 0 of 10,000 | **0 of 10,000** |
+
+```bash
+python scripts/disguises.py --seed 7    # any number gives you 10,000 new ones, in seconds
+```
+
+CI does this on every change, for the Python and the Go version. These are random mixes of tricks that we know. A trick that nobody
+has thought of can still work.
+
+> [!IMPORTANT]
+> **Keep one question switched on.** Sentinel stops what a *server* adds. If someone hides an order in an email or a web page and
+> tricks *your AI itself* into asking for the stranger, the two lists match and the email goes out. So let your AI app ask you
+> before it sends mail or spends money: "Can I do this? Yes or no?"
 
 ## Quick start
 
@@ -177,6 +210,8 @@ A security tool that hides its limits is a risk of its own. These are ours:
   Ubuntu 24.04+ blocks the user namespaces that both need, unless you allow them.
 - **A server that is malicious when you first approve it** can still do anything its allowed hosts permit. For example, it could
   put text from your files into an email that you did ask for. Pinning detects change; it does not judge the first version.
+- **An AI that has been tricked itself.** Sentinel trusts what your AI asks for. If a hidden order makes the AI name a stranger, the
+  email goes out. Keep your AI app's confirmation for sending and paying switched on.
 - **Without a host allowlist** a server may send data to any host. Always use `--manifest` or `--allow-host`.
 - **A secret that is reversed or split** over several requests can pass the secret check. Base64, hex and URL encoding are caught.
 - **An allowed host can be reached on any port**, and `*.example.com` allows every subdomain.
@@ -199,6 +234,7 @@ The full table of attacks, controls and gaps is in [docs/THREAT_MODEL.md](docs/T
 |---|---|
 | [In your browser](https://aryanshanu.github.io/mcp-sentinel/#lab) | Play the bad server. Sentinel's own check answers as you type |
 | [`lab/`](lab/README.md) | Read the ten attacks, each a few lines long, and add your own |
+| [`scripts/disguises.py`](scripts/disguises.py) | Disguise the attack 10,000 times and count what gets past |
 | `python -m unittest tests.test_bypass_regressions -v` | Run every bypass found in the 0.9.0 audit |
 | `python -m unittest discover -s tests -v` | Run the whole Python suite |
 | [`scripts/live_test.py`](scripts/live_test.py) | Attack through published servers, the real internet and a real database |

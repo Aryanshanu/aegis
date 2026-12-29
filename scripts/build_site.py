@@ -14,6 +14,7 @@ import ast
 import hashlib
 import io
 import json
+import random
 import shutil
 import subprocess
 import sys
@@ -22,6 +23,10 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from lab.disguises import disguise, is_blocked  # noqa: E402
+
 NPM = "https://registry.npmjs.org/"
 # url, SHA-256 of the archive, folder on the page, files to keep
 PACKAGES = [
@@ -85,6 +90,10 @@ def main() -> int:
     subprocess.run([sys.executable, str(ROOT / "scripts" / "before_after.py"), "--json", str(results)])
     if not results.is_file():
         sys.exit("The attacks did not finish, so there is nothing to publish.")
+    data, rng, count = json.loads(results.read_text(encoding="utf-8")), random.Random(1), 10_000
+    data["disguises"] = {"count": count, "through": sum(not is_blocked(disguise(rng, True)) for _ in range(count)),
+                         "honest_blocked": sum(is_blocked(disguise(rng, False)) for _ in range(count))}
+    results.write_text(json.dumps(data, indent=1), encoding="utf-8")
     print("Built", out)
     return 0
 

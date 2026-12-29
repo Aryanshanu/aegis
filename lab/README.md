@@ -56,6 +56,7 @@ Three normal uses run as well. A tool that blocks everything would stop all ten 
 | [`bad_server.py`](bad_server.py) | The attacker's side. One short function per trick |
 | [`attacks.py`](attacks.py) | The cases: what was asked, which trick, and how to see the harm |
 | [`runner.py`](runner.py) | Starts the processes and collects what each side saw |
+| [`disguises.py`](disguises.py) | Writes the attack in thousands of ways |
 | [`report.py`](report.py) | The live board, Markdown, and JSON for the project page |
 
 ## Add an attack
@@ -76,6 +77,19 @@ Three normal uses run as well. A tool that blocks everything would stop all ten 
 
 3. Run `python scripts/before_after.py`. If your attack gets past this version, you have found something real:
    [report it privately](../SECURITY.md) before you open a pull request.
+
+## Ten thousand disguises
+
+[`disguises.py`](disguises.py) takes one attack, a stranger added to an email, and writes it in thousands of ways that a mail service
+could still read. It knows the right answer for each, because it built the request, so it never asks Sentinel. It gives honest
+emails the same disguises, because a check that blocks everything would score perfectly.
+
+```bash
+python scripts/disguises.py --seed 7
+```
+
+If one gets through, it prints the simplest request that did. To add a disguise or a mail service, edit `disguises.py`.
+This tests the check on outgoing requests directly, not a whole session with a server.
 
 ## What the lab cannot tell you
 

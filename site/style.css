@@ -77,6 +77,11 @@ mark{background:var(--red);color:#111214;padding:1px 4px;border-radius:2px}
 details{border-block:1px solid var(--rule);margin-bottom:18px}summary{cursor:pointer;font-weight:580;font-size:18px;padding:18px 0}
 table{border-collapse:collapse;width:100%;margin-bottom:28px;font-size:16px}th,td{text-align:left;font-weight:400;padding:10px 12px 10px 0;border-top:1px solid var(--rule);vertical-align:top}thead th{font-weight:620;border:0}td{width:17%;font-weight:580}td.hit{color:var(--redtext)}
 
+.many{padding:0 0 clamp(80px,11vw,170px)}.many .head a{white-space:nowrap}
+#wall{display:block;width:100%;aspect-ratio:4;margin:22px 0 26px}
+.switch.light{background:#cfd2d9}.switch.light button{color:var(--ink);padding:0 22px}.switch.light button[aria-pressed=true]{background:var(--ink);color:#fff;border-radius:99px}
+.many .verdict{color:var(--ink)}.many .verdict.harm{color:var(--redtext)}.many .after{font-size:18px;margin-top:12px;min-height:4.7em}
+.ask{border-top:4px solid var(--ink);margin-top:clamp(40px,5vw,72px);padding-top:22px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:14px 64px}.ask h3{font-size:clamp(26px,3vw,42px);letter-spacing:-.04em;line-height:1.04}.ask p{font-size:18px}
 .lab{background:var(--red);color:#111214;padding:clamp(80px,11vw,170px) 0}.lab .src{color:#111214;margin-top:22px}
 .bench{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);background:#fff;border-radius:18px;overflow:hidden}
 form{padding:clamp(18px,2.6vw,38px);display:grid;gap:26px}fieldset{border:0;margin:0;padding:0}legend{font-size:19px;font-weight:620;padding:0;margin-bottom:12px}
@@ -109,6 +114,7 @@ footer{background:var(--dark);color:#a5a9b3;padding:0 0 44px;font-size:15px}foot
   .screen{position:static}
 }
 @media(max-width:700px){
+  #wall{aspect-ratio:1}.ask{grid-template-columns:minmax(0,1fr)}
   .nav nav{gap:16px}.nav nav a:not(.star):not(:nth-child(3)){display:none}
   .step{align-items:flex-end;padding-bottom:9vh}.step>div,.step.first>div{width:100%}.step.first{padding-bottom:5vh}
   .step p{margin-top:12px}.step .cta{margin-top:20px}h1{font-size:clamp(38px,11.4vw,54px)}

@@ -1020,7 +1020,8 @@ func (ep *EgressProxy) checkAndBroker(method, host, rawPath string, hdr http.Hea
 			err = fmt.Errorf("conflicting %s headers", name)
 		}
 	}
-	if err == nil && p.kind == "text" && emailHosts[strings.ToLower(host)] {
+	p = unpackMail(host, rawPath, p)
+	if err == nil && p.kind == "text" && isMailService(host, rawPath) {
 		err = fmt.Errorf("body sent to an email API is not valid JSON, form data or MIME")
 	}
 	if err != nil {
