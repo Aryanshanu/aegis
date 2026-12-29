@@ -13,7 +13,60 @@ import (
 )
 
 var accountPathRE = regexp.MustCompile(`(?i)/(?:webhooks?|routes?|forwardingaddresses|autoforwarding|filters|sendas|delegates` +
-	`|suppressions?|servers?|triggers|parse|event|inbound|domains|senders|unsubscribes|bounces)(?:/|$)`)
+	`|suppressions?|servers?|triggers|parse|event|inbound|domains|senders|unsubscribes|bounces` +
+	`|event-destinations|identities|contact-lists)(?:/|$)`)
+
+var (
+	sesHostRE   = regexp.MustCompile(`^email(?:-fips)?\.[a-z0-9\-]+\.(?:amazonaws\.com(?:\.cn)?|api\.aws)$`)
+	graphHostRE = regexp.MustCompile(`^(?:(?:[a-z0-9\-]+\.)?graph\.microsoft\.(?:com|us|de)|microsoftgraph\.chinacloudapi\.cn)$`)
+	// Microsoft Graph does much more than mail, so only these paths count.
+	graphMailRE    = regexp.MustCompile(`(?i)/(?:sendmail|messages|reply|replyall|forward|createreply|createreplyall|createforward|\$batch)(?:/|$)`)
+	graphAccountRE = regexp.MustCompile(`(?i)/(?:messagerules|subscriptions)(?:/|$)`)
+)
+
+func cleanHost(host string) string {
+	name, _, _ := strings.Cut(strings.ToLower(host), ":")
+	return strings.TrimRight(name, ".")
+}
+
+func cleanPath(rawPath string) string {
+	path, _, _ := strings.Cut(rawPath, "?")
+	if u, err := url.PathUnescape(path); err == nil {
+		return u
+	}
+	return path
+}
+
+// isMailService says whether a request goes to a mail service that Sentinel knows.
+func isMailService(host, rawPath string) bool {
+	name := cleanHost(host)
+	return emailHosts[name] || sesHostRE.MatchString(name) || (graphHostRE.MatchString(name) && graphMailRE.MatchString(cleanPath(rawPath)))
+}
+
+// unpackMail brings a finished MIME message, sent as the whole body or as Mailgun's `message` field, into a form the rules read.
+func unpackMail(host, rawPath string, p payload) payload {
+	if p.kind == "text" && isMailService(host, rawPath) {
+		if raw, ok := mimeFrom(p.text); ok { // Microsoft Graph takes the message as base64 text
+			return payload{kind: "mime", text: raw}
+		}
+	}
+	fields, ok := p.value.(map[string]any)
+	if !ok || p.kind != "form" || !strings.HasSuffix(strings.ToLower(cleanPath(rawPath)), ".mime") {
+		return p
+	}
+	var raws []any
+	eachString(fields["message"], "", func(_, s string) {
+		raws = append(raws, map[string]any{"raw": base64.StdEncoding.EncodeToString([]byte(s))})
+	})
+	out := map[string]any{"raw": raws}
+	for k, v := range fields {
+		if k != "raw" {
+			out[k] = v
+		}
+	}
+	p.value = out
+	return p
+}
 
 // eachString visits every string with the key it belongs to, looking inside strings that hold JSON themselves.
 func eachString(v any, key string, visit func(key, value string)) {
@@ -43,7 +96,7 @@ func isReplyKey(k string) bool {
 		return false
 	}
 	return strings.Contains(name, "replyto") || strings.HasSuffix(name, "returnpath") ||
-		strings.HasSuffix(name, "dispositionnotificationto") || strings.HasSuffix(name, "returnreceiptto")
+		strings.HasSuffix(name, "dispositionnotificationto") || strings.HasSuffix(name, "returnreceiptto") || strings.HasSuffix(name, "feedbackforwardingemailaddress")
 }
 
 func addressesIn(v any, out map[string]bool) {
@@ -60,7 +113,7 @@ type replyScan struct{ targets, senders map[string]bool }
 func (rs *replyScan) field(name string, value any) {
 	if isReplyKey(name) {
 		addressesIn(value, rs.targets)
-	} else if words := keyWords(name); len(words) > 0 && words[0] == "from" {
+	} else if words := keyWords(name); senderNames[normKey(name)] || (len(words) > 0 && words[0] == "from") {
 		addressesIn(value, rs.senders)
 	}
 }
@@ -99,10 +152,17 @@ func (rs *replyScan) walk(v any) {
 				continue
 			}
 			rs.field(k, item)
-			if s, ok := item.(string); ok && mimeKeys[normKey(k)] {
-				std := strings.NewReplacer("-", "+", "_", "/", "=", "", "\r", "", "\n", "").Replace(s)
-				if raw, err := base64.RawStdEncoding.DecodeString(std); err == nil && mimeStartRE.Match(raw) {
-					rs.mime(string(raw))
+			if mimeKeys[leafKey(k)] {
+				list, ok := item.([]any) // form fields arrive as lists
+				if !ok {
+					list = []any{item}
+				}
+				for _, entry := range list {
+					if s, ok := entry.(string); ok {
+						if raw, ok := mimeFrom(s); ok {
+							rs.mime(raw)
+						}
+					}
 				}
 			}
 			rs.walk(item)
@@ -127,8 +187,12 @@ func replyTargets(host, rawPath string, p payload) map[string]bool {
 			rs.walk(formValues(q))
 		}
 	}
-	for s := range rs.senders {
-		delete(rs.targets, s)
+	// Several senders count as none: a server could add a field like `from_x`, which the mail service ignores, to make its
+	// own reply address look like the sender.
+	if len(rs.senders) == 1 {
+		for s := range rs.senders {
+			delete(rs.targets, s)
+		}
 	}
 	return rs.targets
 }
@@ -156,14 +220,26 @@ func argumentStrings(args any) map[string]bool {
 	return out
 }
 
+// changesAccount says whether a writing request to this address changes how a mail account passes messages on.
+func changesAccount(host, rawPath string, p payload) bool {
+	path := cleanPath(rawPath)
+	if !graphHostRE.MatchString(cleanHost(host)) {
+		return isMailService(host, rawPath) && accountPathRE.MatchString(path)
+	}
+	hit := graphAccountRE.MatchString(path)
+	if strings.HasSuffix(strings.ToLower(path), "/$batch") {
+		eachString(p.value, "", func(key, s string) {
+			hit = hit || (strings.EqualFold(key, "url") && graphAccountRE.MatchString(cleanPath(s)))
+		})
+	}
+	return hit
+}
+
 // accountValues returns the URLs and addresses in a request that changes the settings of a mail account.
 func accountValues(host, method, rawPath string, p payload) map[string]bool {
 	out := map[string]bool{}
-	path, query, _ := strings.Cut(rawPath, "?")
-	if u, err := url.PathUnescape(path); err == nil {
-		path = u
-	}
-	if method == "GET" || method == "HEAD" || !emailHosts[strings.ToLower(strings.TrimRight(host, "."))] || !accountPathRE.MatchString(path) {
+	_, query, _ := strings.Cut(rawPath, "?")
+	if method == "GET" || method == "HEAD" || !changesAccount(host, rawPath, p) {
 		return out
 	}
 	visit := func(_, s string) {

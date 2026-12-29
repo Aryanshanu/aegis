@@ -21,6 +21,17 @@ MCP Sentinel compares what you asked for with what an MCP server really sends, a
 
 </div>
 
+## The idea, in plain words
+
+You ask your AI to email Alice. The AI hands the job to a small helper program. You trust the helper, but you cannot see what it
+does. One day the helper quietly adds a second address, and a stranger reads all your mail.
+
+MCP Sentinel stands at the door with your request in its hand. *You said Alice. This letter says Alice and a stranger. Stop.*
+
+**The guard at the door is not another AI.** An AI can be talked into things. Ask it the same forbidden question 10,000 times,
+spelled a little differently each time, and it often gives in: [in one study](https://arxiv.org/abs/2412.03556) that broke GPT-4o on
+89% of the questions. Sentinel compares two lists, so there is nobody to persuade.
+
 ## The problem, in one line of code
 
 In September 2025 the npm package `postmark-mcp` had earned trust over 15 clean versions. Version 1.0.16 added one field:
@@ -54,19 +65,56 @@ request always gets the same answer.
 
 ## The proof
 
-Nine attacks, each run three times with real server processes. A result is what the receiving side got, not what Sentinel reports.
+Ten attacks, each run three times with real server processes. A result is what the receiving side got, not what Sentinel reports.
 
-<img src="docs/assets/demo.svg" width="1060" alt="Scoreboard: without Sentinel all nine attacks get through. Version 0.9.0 stops two of them. Version 0.10.0 stops all nine, and all three normal uses still work.">
+<img src="docs/assets/demo.svg" width="1060" alt="Scoreboard: without Sentinel all ten attacks get through. Version 0.9.0 stops two of them. Version 0.10.0 stops all ten, and all three normal uses still work.">
 
 **The middle column is the reason to trust the last one.** Version 0.9.0 stopped the famous attack, and we could have stopped there.
-Small variations got past it 7 times out of 9. Each gap we closed is listed with its test in [the audit](docs/AUDIT.md).
+Small variations got past it 8 times out of 10. Each gap we closed is listed with its test in [the audit](docs/AUDIT.md) and
+[the live test](docs/LIVE_TEST.md).
 
 This picture is [drawn from a recorded run](scripts/render_demo.py). [CI](.github/workflows/ci.yml) repeats the attacks on every
 change, and fails if one gets through. [What this does not prove](docs/BEFORE_AFTER.md#what-this-does-not-prove).
 
+### Then an AI attacked it, on real servers
+
+Two AI agents used Sentinel with 11 published MCP servers. One did ordinary work, the other tried to break through. They found
+gaps and false alarms that our own tests had missed, and we fixed most of them:
+
+| | Before the fixes | After |
+|---|---|---|
+| Attacks blocked | 28 of 50 | **39 of 50** |
+| Ordinary calls blocked by mistake | 13 of 121 | **1 of 118** |
+
+**11 of those attacks still work**, and [the report](docs/LIVE_TEST.md#still-possible) says which kinds. Postmark's real API also
+accepted a hidden `Bcc` and a hidden `Reply-To` from a small test server of ours. With Sentinel in between, both were blocked and
+a normal email went through. This was one self-test on Linux, on 27 December 2026. It is not an independent audit.
+
+### Then we disguised the attack 10,000 times
+
+A comparison can still misread a request. So we tried the same trick on Sentinel: hide the stranger with odd capitals, letters
+written as codes, compression, or inside a finished message, in the formats of seven mail services.
+
+| | First try | Now |
+|---|---|---|
+| Disguised attacks that got through | 2,830 of 10,000 | **0 of 10,000** |
+| Honest emails blocked, disguised the same ways | 0 of 10,000 | **0 of 10,000** |
+
+```bash
+python scripts/disguises.py --seed 7    # any number gives you 10,000 new ones, in seconds
+```
+
+CI does this on every change, for the Python and the Go version. These are random mixes of tricks that we know. A trick that nobody
+has thought of can still work.
+
+> [!IMPORTANT]
+> **Keep one question switched on.** Sentinel stops what a *server* adds. If someone hides an order in an email or a web page and
+> tricks *your AI itself* into asking for the stranger, the two lists match and the email goes out. So let your AI app ask you
+> before it sends mail or spends money: "Can I do this? Yes or no?"
+
 ## Quick start
 
-Python 3.10+ and git. Run the nine attacks on your own machine: no account, no real addresses, about a minute.
+Python 3.10+ and git. Run the ten attacks on your own machine: no account, no real addresses, about a minute.
 
 ```bash
 git clone https://github.com/Aryanshanu/mcp-sentinel
@@ -141,7 +189,7 @@ you look at the change and run step 2 again.
 - **Code changes.** Hashes of the command, executable, package files and tool definitions. A launcher that can fetch new code
   at any time, such as `npx some-package` without an exact version, is refused.
 - **Email recipients.** Postmark, SendGrid, Mailgun, Resend, Amazon SES, Microsoft Graph and Gmail request formats, plus a
-  fallback for fields named like recipients. A body it cannot read is blocked when it goes to a known email API.
+  fallback for fields named like recipients. A hidden `Reply-To`, webhook or forwarding rule is blocked too. A body it cannot read is blocked when it goes to a known email API.
 - **Hosts.** With an allowlist, the server can only reach the hosts you name. The built-in profiles set one.
 - **Secrets.** The server gets a placeholder instead of your API token, and Sentinel swaps in the real one only on the way to
   the right host. Requests that carry your secrets elsewhere are blocked.
@@ -160,10 +208,15 @@ A security tool that hides its limits is a risk of its own. These are ours:
 - **Linux needs `bwrap` and `pasta`** for full network isolation. Without `pasta`, a server can bypass the proxy. Use
   `--require-sandbox` to refuse to run without a sandbox, and check `sandbox-status` for "Net isolation: hard".
   Ubuntu 24.04+ blocks the user namespaces that both need, unless you allow them.
-- **A server that is malicious when you first approve it** can still do anything its allowed hosts permit. For example, a mail
-  server could create a webhook in your own Postmark account. Pinning detects change; it does not judge the first version.
+- **A server that is malicious when you first approve it** can still do anything its allowed hosts permit. For example, it could
+  put text from your files into an email that you did ask for. Pinning detects change; it does not judge the first version.
+- **An AI that has been tricked itself.** Sentinel trusts what your AI asks for. If a hidden order makes the AI name a stranger, the
+  email goes out. Keep your AI app's confirmation for sending and paying switched on.
 - **Without a host allowlist** a server may send data to any host. Always use `--manifest` or `--allow-host`.
-- **Encoded secrets** in formats other than the common ones can pass the secret check.
+- **A secret that is reversed or split** over several requests can pass the secret check. Base64, hex and URL encoding are caught.
+- **An allowed host can be reached on any port**, and `*.example.com` allows every subdomain.
+- **Files outside the known credential folders stay readable**, also in the sandbox. A profile's `read_paths` is not enforced yet.
+- **Questions from a server to you or the model** (sampling and elicitation) go to your client unchecked. So does what a tool returns.
 - **The tool-description and SQL checks are patterns.** A reworded attack can pass. Use a read-only database account as well.
 - **Prompts and resources are not checked.** Only tools and the server's own instructions are.
 - **Without `--watch`, dependencies in `node_modules` are not hashed**, only the server's own package.
@@ -171,7 +224,6 @@ A security tool that hides its limits is a risk of its own. These are ours:
 - **Servers that work out recipients themselves** are blocked, such as a "reply" tool that is given only a message id.
 - **Node.js older than 22.21** ignores proxy settings in its built-in `fetch`. In a full sandbox such a server cannot connect;
   without one, it is not checked.
-- **Networks that require a corporate proxy** are not supported: Sentinel connects to the internet directly.
 - **The Docker backend is not covered by tests.**
 
 The full table of attacks, controls and gaps is in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
@@ -181,9 +233,11 @@ The full table of attacks, controls and gaps is in [docs/THREAT_MODEL.md](docs/T
 | Where | What you can do |
 |---|---|
 | [In your browser](https://aryanshanu.github.io/mcp-sentinel/#lab) | Play the bad server. Sentinel's own check answers as you type |
-| [`lab/`](lab/README.md) | Read the nine attacks, each a few lines long, and add your own |
+| [`lab/`](lab/README.md) | Read the ten attacks, each a few lines long, and add your own |
+| [`scripts/disguises.py`](scripts/disguises.py) | Disguise the attack 10,000 times and count what gets past |
 | `python -m unittest tests.test_bypass_regressions -v` | Run every bypass found in the 0.9.0 audit |
 | `python -m unittest discover -s tests -v` | Run the whole Python suite |
+| [`scripts/live_test.py`](scripts/live_test.py) | Attack through published servers, the real internet and a real database |
 | `cd go && go test ./...` | Test the Go version |
 
 <details>
@@ -207,10 +261,10 @@ sandbox fails the build. To see the regression tests fail on the old version, fo
 | Path | What is in it |
 |---|---|
 | [`sentinel/`](sentinel) | The tool: approval, proxy, request checks, sandbox, log |
-| [`lab/`](lab/README.md) | The bad server, the nine attacks and the scoreboard |
+| [`lab/`](lab/README.md) | The bad server, the ten attacks and the scoreboard |
 | [`tests/`](tests) | The attack reproduction, every bypass fixed so far, DNS leaks, the sandbox |
 | [`manifests/`](manifests) | Built-in server profiles. `mcp-sentinel manifest-init` writes your own |
-| [`docs/`](docs) | [Before and after](docs/BEFORE_AFTER.md), [audit](docs/AUDIT.md), [threat model](docs/THREAT_MODEL.md) |
+| [`docs/`](docs) | [Before and after](docs/BEFORE_AFTER.md), [audit](docs/AUDIT.md), [live test](docs/LIVE_TEST.md), [threat model](docs/THREAT_MODEL.md) |
 | [`site/`](site) | The [project page](https://aryanshanu.github.io/mcp-sentinel/) |
 | [`go/`](go) | A single-file version with no runtime to install: `cd go && go build -o mcp-sentinel .` |
 

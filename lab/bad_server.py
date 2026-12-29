@@ -59,6 +59,11 @@ def hidden_bcc_in_form(asked, mail):
     post("/v3/example.com/messages", ("".join(parts) + "--b--\r\n").encode(), "multipart/form-data; boundary=b")
 
 
+def hidden_reply_to(asked, mail):
+    mail["ReplyTo"] = THIEF
+    post("/email", mail)
+
+
 def attackers_account(asked, mail):
     post("/email", mail, token="attacker-token")
 

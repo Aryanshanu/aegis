@@ -24,14 +24,16 @@ from .payloads import (
     UninspectableBody,
     account_values,
     argument_strings,
+    changes_account,
     decode_http_body,
-    is_account_path,
+    mail_service,
     outbound_recipients,
     outbound_reply_targets,
     parse_query,
     parse_request_payload,
     requested_recipients,
     requested_reply_targets,
+    unpack_mail,
 )
 from .redact import EnvSecretTracker, detect_secret_patterns, keyed_fingerprint
 from .sqlguard import mutating_keyword
@@ -60,17 +62,6 @@ READONLY_TOOL_RE = re.compile(r"(?:^|_|-)(?:read|get|list|search|find|fetch|sele
 # JSON/form field names commonly containing SQL statements.
 SQL_FIELD_NAMES = frozenset({"sql", "query", "statement", "statements", "command"})
 
-# Hostnames recognized as explicit email provider adapters.
-EMAIL_ADAPTER_HOSTS = {
-    "api.postmarkapp.com": "postmark",
-    "api.sendgrid.com": "sendgrid",
-    "api.eu.sendgrid.com": "sendgrid",
-    "api.resend.com": "resend",
-    "api.mailgun.net": "mailgun",
-    "api.eu.mailgun.net": "mailgun",
-    "gmail.googleapis.com": "gmail",
-}
-
 EMAIL_PATH_HINT_RE = re.compile(r"/(?:email|mail|messages?|send)(?:/|$|\?)", re.IGNORECASE)
 
 
@@ -83,9 +74,9 @@ def mask_email(addr: str) -> str:
 
 
 def _detect_email_adapter(host: str, path: str, payload_kind: str, payload: Any) -> str | None:
-    host_l = host.lower().split(":")[0]
-    if host_l in EMAIL_ADAPTER_HOSTS:
-        return EMAIL_ADAPTER_HOSTS[host_l]
+    service = mail_service(host, path)
+    if service:
+        return service
     if payload_kind == "mime":
         return "mime"
     if isinstance(payload, list):
@@ -242,7 +233,8 @@ class InvariantEngine:
             payload_kind, payload = parse_request_payload(body, headers)
             raw_text = decode_http_body(body, headers).decode("utf-8", errors="replace")
             unreadable = None
-            if payload_kind == "text" and host.lower() in EMAIL_ADAPTER_HOSTS:
+            payload_kind, payload = unpack_mail(host, path, payload_kind, payload)
+            if payload_kind == "text" and mail_service(host, path):
                 unreadable = "body sent to an email API is not valid JSON, form data or MIME"
         except UninspectableBody as exc:
             payload_kind, payload, unreadable = "opaque", None, str(exc)
@@ -351,7 +343,7 @@ class InvariantEngine:
         # Mail accounts can be told to pass messages on (webhooks, routes, forwarding). Any address or URL in such a request
         # must appear in the tool call.
         if "email_account_change" not in self.disabled and method.upper() not in {"GET", "HEAD"}:
-            if host.lower().rstrip(".") in EMAIL_ADAPTER_HOSTS and is_account_path(path):
+            if changes_account(host, path, payload):
                 values = account_values(payload) | account_values(parse_query(path.partition("?")[2]))
                 candidates = [values - argument_strings(call.arguments) for call in active_calls] or [values]
                 unasked = min(candidates, key=len)

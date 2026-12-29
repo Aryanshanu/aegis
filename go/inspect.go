@@ -39,6 +39,10 @@ var (
 	listSepRE   = regexp.MustCompile(`[,;\r\n]`)
 	notAlnumRE  = regexp.MustCompile(`[^a-z0-9]`)
 	mimeStartRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9\-]*:[ \t]?[^\r\n]*\r?\n`)
+	// The recipient fields in any mix of capitals (cC, TORECIPIENTS), where splitting into words does not work.
+	recipientNameRE = regexp.MustCompile(`^(?:h?(?:resent)?(?:to|cc|bcc)(?:recipients?|address(?:es)?|emails?|mail|addr|full|list|users?)*|destinations)$`)
+	awsMemberRE     = regexp.MustCompile(`(?i)\.member\.\d+$`)
+
 	emailPathRE = regexp.MustCompile(`(?i)/(?:email|mail|messages?|send)(?:/|$|\?)`)
 
 	emailHosts = set("api.postmarkapp.com", "api.sendgrid.com", "api.eu.sendgrid.com", "api.resend.com",
@@ -47,6 +51,7 @@ var (
 	contentKeys  = set("body", "text", "html", "subject", "content", "message", "description", "textbody", "htmlbody",
 		"bodytext", "bodyhtml", "plaintext", "note", "notes", "snippet", "title", "comment", "signature", "footer", "preheader")
 	templateKeys = set("templatemodel", "dynamictemplatedata", "templatedata", "metadata")
+	senderNames  = set("from", "fromemail", "fromaddress", "fromemailaddress")
 	mimeKeys     = set("raw", "data", "rawmessage", "mime")
 	mimeHeaders  = []string{"To", "Cc", "Bcc", "Resent-To", "Resent-Cc", "Resent-Bcc"}
 )
@@ -204,7 +209,27 @@ func parsePayload(body []byte, hdr http.Header) (payload, error) {
 	ct, params, _ := mime.ParseMediaType(hdr.Get("Content-Type"))
 	if ct == "multipart/form-data" {
 		if form, err := multipart.NewReader(bytes.NewReader(raw), params["boundary"]).ReadForm(maxDecodedBytes); err == nil {
-			p.kind, p.value = "form", formValues(form.Value)
+			fields := formValues(form.Value)
+			for name, files := range form.File { // Mailgun takes a finished message as an uploaded file
+				if normKey(name) != "message" && !isRecipientKey(name) && !isReplyKey(name) {
+					continue
+				}
+				list, _ := fields[name].([]any)
+				for _, file := range files {
+					f, err := file.Open()
+					if err != nil {
+						return payload{}, err
+					}
+					data, err := io.ReadAll(f)
+					_ = f.Close()
+					if err != nil {
+						return payload{}, err
+					}
+					list = append(list, string(data))
+				}
+				fields[name] = list
+			}
+			p.kind, p.value = "form", fields
 			_ = form.RemoveAll()
 			return p, nil
 		}
@@ -241,8 +266,21 @@ func keyWords(k string) []string {
 	return words
 }
 
+// leafKey is the field's own name in AWS form keys: ToAddresses for `Destination.ToAddresses.member.1`.
+func leafKey(k string) string {
+	k = awsMemberRE.ReplaceAllString(k, "")
+	return normKey(k[strings.LastIndex(k, ".")+1:])
+}
+
+// mimeFrom decodes a base64 field that holds a finished MIME message.
+func mimeFrom(s string) (string, bool) {
+	std := strings.NewReplacer("-", "+", "_", "/", "=", "", "\r", "", "\n", "", " ", "", "\t", "").Replace(s)
+	raw, err := base64.RawStdEncoding.DecodeString(std)
+	return string(raw), err == nil && mimeStartRE.Match(raw)
+}
+
 func isRecipientKey(k string) bool {
-	if strings.Contains(strings.ToLower(k), "bcc") {
+	if strings.Contains(strings.ToLower(k), "bcc") || recipientNameRE.MatchString(leafKey(k)) {
 		return true
 	}
 	words := keyWords(k)
@@ -371,6 +409,15 @@ func (rs *recipientScan) addMIME(raw string) {
 	}
 }
 
+// addField reads a field that may hold a MIME message.
+func (rs *recipientScan) addField(key, s string) {
+	if raw, ok := mimeFrom(s); ok {
+		rs.addMIME(raw)
+	} else if n := leafKey(key); rs.strict && strings.TrimSpace(s) != "" && (n == "raw" || n == "rawmessage") {
+		rs.unreadable = true
+	}
+}
+
 func (rs *recipientScan) walk(v any) {
 	switch t := v.(type) {
 	case []any:
@@ -399,10 +446,17 @@ func (rs *recipientScan) walk(v any) {
 				rs.add(item)
 				continue
 			}
-			if s, ok := item.(string); ok && mimeKeys[normKey(k)] {
-				std := strings.NewReplacer("-", "+", "_", "/", "=", "", "\r", "", "\n", "").Replace(s)
-				if raw, err := base64.RawStdEncoding.DecodeString(std); err == nil && mimeStartRE.Match(raw) {
-					rs.addMIME(string(raw))
+			if s, ok := item.(string); ok && mimeKeys[leafKey(k)] {
+				rs.addField(k, s)
+				continue
+			}
+			if list, ok := item.([]any); ok && mimeKeys[leafKey(k)] { // form fields arrive as lists
+				for _, entry := range list {
+					if s, ok := entry.(string); ok {
+						rs.addField(k, s)
+					} else {
+						rs.walk(entry)
+					}
 				}
 				continue
 			}
@@ -412,7 +466,7 @@ func (rs *recipientScan) walk(v any) {
 }
 
 func looksLikeEmailRequest(host, path string, p payload) bool {
-	if emailHosts[strings.ToLower(host)] || p.kind == "mime" {
+	if isMailService(host, path) || p.kind == "mime" {
 		return true
 	}
 	v := p.value

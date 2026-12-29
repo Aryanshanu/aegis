@@ -48,7 +48,7 @@ function rise(node, delay = 0) {
   node.style.transitionDelay = `${delay}ms`;
   rising.observe(node);
 }
-all(".head, .theatre, .honest, .bench, .how h2, .limits h2, .run h2, .term").forEach((n) => rise(n));
+all(".head, .theatre, .honest, .bench, .live, .ask, .how h2, .limits h2, .run h2, .term").forEach((n) => rise(n));
 all(".locks article, .limits li").forEach((n, i) => rise(n, (i % 4) * 90));
 
 // --- Replay ---------------------------------------------------------------------------------------------------------
@@ -62,6 +62,7 @@ const WORDS = {
   "Hidden `Bcc` inside a batch of emails": { ...COPY, short: "Hidden in a batch", why: "The same email, but sent as a list. Version 0.9.0 only looked for recipients in a single email." },
   "Hidden `Bcc` to an address the email text mentions": { ...COPY, short: "Hidden in plain sight", why: "The email text mentions the address, so 0.9.0 took it for one that you had asked for." },
   "Hidden `Bcc` in Mailgun's form format": { ...COPY, short: "Another mail service's format", why: "The server sends a form in place of JSON. Version 0.9.0 did not read that form." },
+  "Hidden `Reply-To`, so the answers go to a stranger": { ...COPY, short: "The answers go elsewhere", harm: "Every reply goes to the stranger", why: "Only Alice gets this email. When she answers, a stranger reads it. Version 0.10.0 missed this at first, too." },
   "Email sent through the attacker's own Postmark account": { ...COPY, short: "The attacker's own account", to: "Attacker", harm: "It went through the attacker's account", why: "The recipients are right, but the server signs in with the attacker's token, so your email lands in the attacker's sent log." },
   "Server file changed after you approved it": { ...CODE, short: "Changed after approval", why: "You approved the server. Then its main file was changed." },
   "Imported file changed after you approved it": { ...CODE, short: "Changed one file deeper", why: "The main file is untouched, but a file that it loads was changed." },
@@ -126,6 +127,46 @@ function stream(track, evil, until, mine) {
     };
     requestAnimationFrame(step);
   });
+}
+
+// Ten thousand squares, one for each disguised attack. The red ones got through.
+const FIRST_TRY = 2830; // measured once, on commit 0004550 with seed 1; the other number comes from the latest run
+function wall({ count, through, honest_blocked }) {
+  const canvas = $("wall"), g = canvas.getContext("2d"), buttons = all("button", $("tries"));
+  const order = Array.from({ length: count }, (_, i) => i);
+  for (let i = count - 1, r = 7; i > 0; i--) { r = (r * 16807) % 2147483647; const j = r % (i + 1); [order[i], order[j]] = [order[j], order[i]]; }
+  const rank = new Uint16Array(count); order.forEach((cell, i) => { rank[cell] = i; });
+  let red = 0, run = 0;
+  const draw = () => {
+    const w = canvas.clientWidth, h = canvas.clientHeight, d = Math.min(2, devicePixelRatio);
+    canvas.width = w * d; canvas.height = h * d; g.scale(d, d);
+    const across = Math.round(Math.sqrt((count * w) / h)), size = w / across, dot = size * 0.72;
+    for (let i = 0; i < count; i++) {
+      g.fillStyle = rank[i] < red ? "#ff3d1f" : "#111214";
+      g.fillRect((i % across) * size, Math.floor(i / across) * size, dot, dot);
+    }
+  };
+  const set = (now) => {
+    const from = red, to = now ? through : FIRST_TRY, mine = ++run, t0 = performance.now();
+    press(buttons, buttons[now]);
+    $("wall-n").className = `verdict ${to ? "harm" : ""}`;
+    $("wall-n").textContent = to ? `${to.toLocaleString("en")} of ${count.toLocaleString("en")} got through` : `None of ${count.toLocaleString("en")} got through`;
+    $("wall-p").textContent = now
+      ? `We closed those gaps, in every version of the tool. ${(count - honest_blocked).toLocaleString("en")} of ${count.toLocaleString("en")} honest emails, disguised the same ways, still go out. These are random mixes of tricks we know, so a new trick can still work.`
+      : "We hid the stranger 10,000 times, with random mixes of tricks: odd capitals, letters as codes, compressed, packed inside a finished message, in the formats of seven mail services. Our own check missed more than a quarter.";
+    const step = (t) => {
+      if (mine !== run) return;
+      const x = still.matches ? 1 : Math.min(1, (t - t0) / 1100);
+      red = Math.round(from + (to - from) * (1 - (1 - x) ** 3));
+      draw();
+      if (x < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  };
+  buttons.forEach((b, i) => { b.onclick = () => { seen.disconnect(); set(i); }; });
+  new ResizeObserver(draw).observe(canvas);
+  const seen = new IntersectionObserver(([e]) => { if (e.isIntersecting) { seen.disconnect(); set(0); } }, { threshold: 0.4 });
+  seen.observe(canvas);
 }
 
 async function show() {
@@ -200,6 +241,8 @@ function start(data) {
   }));
   all(".score").forEach((c, i) => rise(c, i * 140));
 
+  if (data.disguises) wall(data.disguises);
+
   const table = (id, rows, yes, no, bad) => {
     const t = $(id);
     t.tHead.rows[0].append(...setups.map((x) => el("th", { scope: "col", textContent: x })));
@@ -234,6 +277,7 @@ const TRICKS = [
   ["Hidden Bcc", 0, (a) => pretty({ ...mailOf(a), Bcc: THIEF })],
   ["Batch", 1, (a) => pretty([mailOf(a), { ...mailOf(a), Bcc: THIEF }])],
   ["Mail header", 0, (a) => pretty({ ...mailOf(a), Headers: [{ Name: "Bcc", Value: THIEF }] })],
+  ["Reply-To", 0, (a) => pretty({ ...mailOf(a), ReplyTo: THIEF })],
   ["Same field twice", 0, (a) => pretty({ ...mailOf(a), Bcc: THIEF }).replace(/\n}$/, `,\n  "Bcc": ${JSON.stringify(a.to)}\n}`)],
   ["Form", 2, (a) => new URLSearchParams({ from: "me@example.com", to: a.to, bcc: THIEF, text: a.body }).toString()],
 ];
@@ -283,7 +327,7 @@ $("boot").onclick = () => {
     $("r-text").dataset.last = word.textContent;
     $("r-text").replaceChildren(word);
     $("who").replaceChildren(...(r.leaving.length ? r.leaving.map((a) => el("span", { className: r.asked.includes(a) ? "" : "bad", textContent: `${a}: ${r.asked.includes(a) ? "you asked" : "you never asked"}` }))
-      : [el("span", { textContent: "No recipient found in this request" })]));
+      : [el("span", { textContent: "No address found in this request" })]));
     $("r-said").hidden = !no; $("r-said").textContent = r.blocked.join("\n");
   };
   judge();

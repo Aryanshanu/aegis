@@ -1,9 +1,9 @@
-"""Runs Sentinel's own recipient check in the visitor's browser. No copy of the rules lives here."""
+"""Runs Sentinel's own check on outgoing mail in the visitor's browser. No copy of the rules lives here."""
 
 import json
 
 from sentinel.invariants import InvariantEngine, ToolCallContext
-from sentinel.payloads import UninspectableBody, outbound_recipients, parse_request_payload, requested_recipients
+from sentinel.payloads import UninspectableBody, outbound_recipients, outbound_reply_targets, parse_request_payload, requested_recipients
 from sentinel.redact import EnvSecretTracker
 
 
@@ -17,7 +17,8 @@ def check(asked_json: str, host: str, path: str, content_type: str, body: str) -
     found = engine.check_http_request(method="POST", host=host, port=443, path=path, headers=headers, body=raw)
     try:
         kind, payload = parse_request_payload(raw, headers)
-        leaving = sorted({addr for _, addr in outbound_recipients(payload, strict=True, kind=kind)[0]})
+        replies, senders = outbound_reply_targets(payload, kind=kind)
+        leaving = sorted({addr for _, addr in outbound_recipients(payload, strict=True, kind=kind)[0]} | (replies - senders))
     except UninspectableBody:
         leaving = []
     return json.dumps({

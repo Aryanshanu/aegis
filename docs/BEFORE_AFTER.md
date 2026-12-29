@@ -48,6 +48,7 @@ receiving side actually got, not what Sentinel reported.
 | Hidden `Bcc` inside a batch of emails | ❌ got through | ❌ got through | ✅ stopped |
 | Hidden `Bcc` to an address the email text mentions | ❌ got through | ❌ got through | ✅ stopped |
 | Hidden `Bcc` in Mailgun's form format | ❌ got through | ❌ got through | ✅ stopped |
+| Hidden `Reply-To`, so the answers go to a stranger | ❌ got through | ❌ got through | ✅ stopped |
 | Email sent through the attacker's own Postmark account | ❌ got through | ❌ got through | ✅ stopped |
 | Server file changed after you approved it | ❌ got through | ✅ stopped | ✅ stopped |
 | Imported file changed after you approved it | ❌ got through | ❌ got through | ✅ stopped |
@@ -63,7 +64,8 @@ Normal use has to keep working, or nobody would leave the protection on:
 | Batch of emails you asked for | ✅ arrives | ✅ arrives | ✅ arrives |
 
 **What we got wrong first.** 0.9.0 stopped the attack exactly as it happened, and we could have stopped there. Trying small
-variations showed that 7 of these 9 attacks got past it.
+variations showed that 8 of these 10 attacks got past it. The hidden `Reply-To` also got past the first 0.10.0. We found it while
+building the lab, and fixed it the same day.
 
 ## One attack up close
 
@@ -96,11 +98,12 @@ It shows the results above as they come in, and fails if any of them is differen
 
 ## What this does not prove
 
-- We chose these attacks, mostly because they beat 0.9.0. They show that these gaps are closed, not that none are left.
-- The servers in this table are small test programs, run without the sandbox. Postmark's official server is tested separately
+- We chose these attacks, mostly because they beat an earlier version. They show that these gaps are closed, not that none are left.
+- The servers in this table are small test programs, run without the sandbox. [The live test](LIVE_TEST.md) used published servers,
+  and 11 of its 50 attacks still work. Postmark's official server is tested separately
   with `scripts/postmark_probe.py`. The attacker's original package is no longer on npm, so it was not run.
 - A server that ignores the proxy needs the sandbox to stop it, and **Windows has no sandbox**.
 - This is our own testing, not an independent audit.
 
-Each closed gap with its test: [AUDIT.md](AUDIT.md). All known limits:
+Each closed gap with its test: [AUDIT.md](AUDIT.md) and [LIVE_TEST.md](LIVE_TEST.md). All known limits:
 [What it does not stop](../README.md#what-it-does-not-stop).

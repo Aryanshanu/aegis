@@ -25,6 +25,9 @@ with their tests in [docs/AUDIT.md](docs/AUDIT.md).
   create in your account without being asked.
 - The read-only SQL check can no longer be fooled with quotes and comments, and covers `PREPARE`, `SELECT INTO`, leaving the
   read-only transaction, and functions that write.
+- Found by rewriting the attack 10,000 ways (`scripts/disguises.py`): recipient fields in any mix of capitals, reply addresses at Amazon
+  SES and Microsoft Graph, Amazon's form requests, finished messages sent to Microsoft Graph and Mailgun, forwarding rules and
+  subscriptions at Microsoft Graph, and a made-up second sender field that excused a reply address.
 - Secrets are also recognised in base64 and hex.
 - A server's own output is labelled and stripped of terminal codes, so it cannot imitate or erase Sentinel's messages.
 

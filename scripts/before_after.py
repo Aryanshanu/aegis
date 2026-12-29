@@ -1,4 +1,4 @@
-"""Runs nine attacks three times each: without Sentinel, on Sentinel 0.9.0, and on this version.
+"""Runs ten attacks three times each: without Sentinel, on Sentinel 0.9.0, and on this version.
 
 Usage, from a clone that has the v0.9.0 tag:
 

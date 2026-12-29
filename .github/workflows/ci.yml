@@ -58,6 +58,11 @@ jobs:
         with:
           go-version: "1.24"
           cache: false  # no dependencies, so there is no go.sum to key a cache on
+      - name: Rewrite the attack 10,000 ways, for the Python and the Go version
+        shell: bash
+        run: |
+          python scripts/disguises.py --save disguises.jsonl
+          cd go && DISGUISES=../disguises.jsonl go test -run TestGoDisguises -v .
       - name: Run Go tests
         working-directory: go
         run: go test -v ./...

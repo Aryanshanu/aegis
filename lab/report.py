@@ -28,7 +28,7 @@ class Board:
         if self.on:
             if os.name == "nt":
                 os.system("")  # turns on escape codes in the Windows console
-            print(f"\n  {BOLD}Nine attacks, three setups, real processes{OFF}\n")
+            print(f"\n  {BOLD}Ten attacks, three setups, real processes{OFF}\n")
             self.draw()
 
     def result(self, case: Case, setup: int, happened: bool) -> None:

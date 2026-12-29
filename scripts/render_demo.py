@@ -48,7 +48,7 @@ def main() -> int:
     height = y + 84
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 {height}" role="img" aria-label="Terminal: all nine attacks get through without Sentinel, and the scoreboard shows which ones each version stops">
+    OUT.write_text(f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 {height}" role="img" aria-label="Terminal: all ten attacks get through without Sentinel, and the scoreboard shows which ones each version stops">
 <style>text{{font:16px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre}}.cmd{{fill:#fff;font-weight:600}}.name{{fill:#d9dce2}}.dim{{fill:#a5a9b3}}.bad{{fill:#ff6a50}}.good{{fill:#fff;font-weight:600}}
 {"".join(style)}
 @media(prefers-reduced-motion:reduce){{text{{animation:none!important}}}}</style>
