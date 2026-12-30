@@ -69,10 +69,10 @@ jobs:
           python scripts/disguises.py --save disguises.jsonl
           cd go && DISGUISES=../disguises.jsonl go test -run TestGoDisguises -v .
       - name: Run Go tests
-        working-directory: go
+        working-directory: mcp-sentinel/go
         run: go test -v ./...
       - name: Build static binary
-        working-directory: go
+        working-directory: mcp-sentinel/go
         env:
           CGO_ENABLED: "0"
         run: |
@@ -347,11 +347,11 @@ jobs:
           cache: false
       - name: Go tests
         if: ${{ !cancelled() }}
-        working-directory: go
+        working-directory: mcp-sentinel/go
         run: go test -v ./...
       - name: Go static binary
         if: ${{ !cancelled() }}
-        working-directory: go
+        working-directory: mcp-sentinel/go
         env:
           CGO_ENABLED: "0"
         run: |
