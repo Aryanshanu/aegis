@@ -6,8 +6,8 @@ in [SECURITY.md](SECURITY.md).
 ## Set up
 
 ```bash
-git clone https://github.com/Aryanshanu/mcp-sentinel
-cd mcp-sentinel
+git clone https://github.com/Aryanshanu/aegis
+cd aegis/mcp-sentinel
 python -m pip install -e ".[tls]"
 python -m unittest discover -s tests
 cd go && go vet ./... && go test ./...

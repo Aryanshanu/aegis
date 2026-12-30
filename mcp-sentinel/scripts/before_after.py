@@ -1,6 +1,6 @@
 """Runs ten attacks three times each: without Sentinel, on Sentinel 0.9.0, and on this version.
 
-Usage, from a clone that has the v0.9.0 tag:
+Usage, from a full (not shallow) clone:
 
     python -m pip install ".[tls]"
     python scripts/before_after.py                 # a live board in a terminal, Markdown tables in a pipe
@@ -29,14 +29,16 @@ from lab.attacks import ATTACKS, NORMAL, Case  # noqa: E402
 from lab.report import Board, markdown, save_json  # noqa: E402
 from lab.runner import Outcome, Setup, run  # noqa: E402
 
-OLD = "v0.9.0"
+OLD = "774e35c3e3bd222fa598e1632e4be7201c8ea51c"  # the 0.9.0 release, kept in this repository's history
 
 
 def unpack_old_version(folder: str) -> Path:
     """Take the `sentinel` package out of the old tag, so that the old version runs as it was released."""
-    archive = subprocess.run(["git", "-C", str(ROOT), "archive", OLD, "sentinel"], capture_output=True)
+    # The old release had `sentinel/` at the top of its tree, so archive from the top of the checkout.
+    top = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
+    archive = subprocess.run(["git", "-C", top or str(ROOT), "archive", OLD, "sentinel"], capture_output=True)
     if archive.returncode:
-        sys.exit(f"The {OLD} tag is missing. Run: git fetch origin tag {OLD}")
+        sys.exit("The 0.9.0 commit is missing. Run: git fetch --unshallow origin")
     with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
         # Older Python 3.10 and 3.11 builds have no extraction filter.
         tar.extractall(folder, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
@@ -72,7 +74,7 @@ def main() -> int:
     if not board.on:
         print(markdown(results, setups))
     if args.json:
-        save_json(args.json, ROOT, (OLD.lstrip("v"), sentinel.__version__), outcomes, results, ok)
+        save_json(args.json, ROOT, ("0.9.0", sentinel.__version__), outcomes, results, ok)
     print("\nRESULT:", "as expected" if ok else "NOT as expected")
     return 0 if ok else 1
 

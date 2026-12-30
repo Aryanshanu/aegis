@@ -54,6 +54,18 @@ The [project site](https://aryanshanu.github.io/aegis/) runs Aegis's rules in yo
 
 Everything fails closed. If OPA, Redis or a judge model is down, calls are denied, not waved through.
 
+## Also in this repo: MCP Sentinel
+
+Aegis checks what your agent asks for. [**MCP Sentinel**](mcp-sentinel/) checks what the MCP server then does with it: it compares the request with what the server really sends, and blocks the difference, such as a hidden `Bcc` on an email.
+
+```bash
+cd mcp-sentinel
+python -m pip install ".[tls]"
+python scripts/before_after.py      # ten attacks, with and without it
+```
+
+It is a separate Python tool (beta, 0.10.0) with its own [README](mcp-sentinel/README.md), [limits](mcp-sentinel/README.md#what-it-does-not-stop) and [browser demo](https://aryanshanu.github.io/mcp-sentinel/).
+
 ## Quick start
 
 You need Docker. The local stack runs in dev mode, so you don't have to generate secrets.

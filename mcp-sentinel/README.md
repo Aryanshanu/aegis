@@ -5,8 +5,8 @@
 **Your AI sent one email. Two people got it.**<br>
 MCP Sentinel compares what you asked for with what an MCP server really sends, and blocks the difference.
 
-[![CI](https://github.com/Aryanshanu/mcp-sentinel/actions/workflows/ci.yml/badge.svg)](https://github.com/Aryanshanu/mcp-sentinel/actions/workflows/ci.yml)
-[![CodeQL](https://github.com/Aryanshanu/mcp-sentinel/actions/workflows/codeql.yml/badge.svg)](https://github.com/Aryanshanu/mcp-sentinel/actions/workflows/codeql.yml)
+[![CI](https://github.com/Aryanshanu/aegis/actions/workflows/mcp-sentinel.yml/badge.svg)](https://github.com/Aryanshanu/aegis/actions/workflows/mcp-sentinel.yml)
+[![CodeQL](https://github.com/Aryanshanu/aegis/security/code-scanning/badge.svg)](https://github.com/Aryanshanu/aegis/security/code-scanning)
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-111214)
 ![Dependencies: none in the core](https://img.shields.io/badge/core%20dependencies-0-111214)
 [![License: MIT](https://img.shields.io/badge/license-MIT-111214)](LICENSE)
@@ -73,7 +73,7 @@ Ten attacks, each run three times with real server processes. A result is what t
 Small variations got past it 8 times out of 10. Each gap we closed is listed with its test in [the audit](docs/AUDIT.md) and
 [the live test](docs/LIVE_TEST.md).
 
-This picture is [drawn from a recorded run](scripts/render_demo.py). [CI](.github/workflows/ci.yml) repeats the attacks on every
+This picture is [drawn from a recorded run](scripts/render_demo.py). [CI](../.github/workflows/mcp-sentinel.yml) repeats the attacks on every
 change, and fails if one gets through. [What this does not prove](docs/BEFORE_AFTER.md#what-this-does-not-prove).
 
 ### Then an AI attacked it, on real servers
@@ -117,8 +117,8 @@ has thought of can still work.
 Python 3.10+ and git. Run the ten attacks on your own machine: no account, no real addresses, about a minute.
 
 ```bash
-git clone https://github.com/Aryanshanu/mcp-sentinel
-cd mcp-sentinel
+git clone https://github.com/Aryanshanu/aegis
+cd aegis/mcp-sentinel
 python -m pip install ".[tls]"
 python scripts/before_after.py
 ```
