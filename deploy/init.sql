@@ -35,6 +35,25 @@ CREATE INDEX IF NOT EXISTS idx_aegis_audit_agent_ts ON aegis_audit_log (agent_id
 CREATE INDEX IF NOT EXISTS idx_aegis_audit_verdict ON aegis_audit_log (verdict, timestamp DESC);
 -- Used by the gateway on startup to find the chain head and resume the chain.
 CREATE INDEX IF NOT EXISTS idx_aegis_audit_prev_hash ON aegis_audit_log (prev_hash);
+-- Used by /v1/audit/verify to find records whose predecessor is missing.
+CREATE INDEX IF NOT EXISTS idx_aegis_audit_record_hash ON aegis_audit_log (record_hash);
+
+-- Each gateway writes its own hash chain, so replicas sharing this database never fork
+-- one another's chain. A chain is named by the record_hash of its first record.
+CREATE TABLE IF NOT EXISTS aegis_audit_chains (
+    root_hash TEXT PRIMARY KEY,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Checkpoints record that position seq of a chain had record_hash. /v1/audit/verify uses
+-- them to detect deleted newest records (truncation) after a gateway restart.
+CREATE TABLE IF NOT EXISTS aegis_audit_checkpoints (
+    root_hash TEXT NOT NULL,
+    seq BIGINT NOT NULL,
+    record_hash TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (root_hash, seq)
+);
 
 CREATE TABLE IF NOT EXISTS aegis_forensic_dumps (
     id BIGSERIAL PRIMARY KEY,
@@ -50,7 +69,7 @@ CREATE TABLE IF NOT EXISTS aegis_forensic_dumps (
 CREATE OR REPLACE FUNCTION prevent_audit_mutation()
 RETURNS TRIGGER AS $$
 BEGIN
-    RAISE EXCEPTION 'aegis_audit_log is append-only; UPDATE and DELETE are forbidden';
+    RAISE EXCEPTION '% is append-only; UPDATE, DELETE and TRUNCATE are forbidden', TG_TABLE_NAME;
 END;
 $$ LANGUAGE plpgsql;
 
@@ -63,4 +82,23 @@ FOR EACH ROW EXECUTE FUNCTION prevent_audit_mutation();
 DROP TRIGGER IF EXISTS trg_immutable_audit_truncate ON aegis_audit_log;
 CREATE TRIGGER trg_immutable_audit_truncate
 BEFORE TRUNCATE ON aegis_audit_log
+FOR EACH STATEMENT EXECUTE FUNCTION prevent_audit_mutation();
+
+-- The chain registry and checkpoints are append-only too.
+DROP TRIGGER IF EXISTS trg_immutable_chains ON aegis_audit_chains;
+CREATE TRIGGER trg_immutable_chains
+BEFORE UPDATE OR DELETE ON aegis_audit_chains
+FOR EACH ROW EXECUTE FUNCTION prevent_audit_mutation();
+DROP TRIGGER IF EXISTS trg_immutable_chains_truncate ON aegis_audit_chains;
+CREATE TRIGGER trg_immutable_chains_truncate
+BEFORE TRUNCATE ON aegis_audit_chains
+FOR EACH STATEMENT EXECUTE FUNCTION prevent_audit_mutation();
+
+DROP TRIGGER IF EXISTS trg_immutable_checkpoints ON aegis_audit_checkpoints;
+CREATE TRIGGER trg_immutable_checkpoints
+BEFORE UPDATE OR DELETE ON aegis_audit_checkpoints
+FOR EACH ROW EXECUTE FUNCTION prevent_audit_mutation();
+DROP TRIGGER IF EXISTS trg_immutable_checkpoints_truncate ON aegis_audit_checkpoints;
+CREATE TRIGGER trg_immutable_checkpoints_truncate
+BEFORE TRUNCATE ON aegis_audit_checkpoints
 FOR EACH STATEMENT EXECUTE FUNCTION prevent_audit_mutation();

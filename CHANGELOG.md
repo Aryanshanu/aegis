@@ -15,6 +15,9 @@
 - Imperative planted requests in tool output are caught and two noisy rules are narrower; a command substitution in `password=$(...)` is no longer masked from policy.
 - Experimental trained injection detector, off unless `AEGIS_INJECTION_MODEL=true`.
 - A custom OPA policy receives the parser findings as `input.analysis`.
+- `/v1/audit/verify` now verifies the entire PostgreSQL ledger, streamed in pages from one snapshot, instead of the gateway's newest 500 in-memory records. It detects edited, deleted, inserted and reordered records and deleted newest records, reports the first broken record with its chain position, and says which positions of which chains it checked. `scope=window` keeps the old in-memory check; `anchor=position:hash` checks an externally kept head. Measured on a 2-core container with local PostgreSQL 16: 100,000 records verified in 2.7–3.3 s with about 4 MB of Go heap in use.
+- Each gateway now writes its own chain, leased with a PostgreSQL advisory lock, so replicas sharing a database no longer fork one chain. A restarted gateway takes over a chain no running gateway holds.
+- **Upgrade:** re-run `deploy/init.sql` (idempotent). It adds the `aegis_audit_chains` and `aegis_audit_checkpoints` tables and an index on `record_hash`; the first gateway to start adopts existing chains. Until then the gateway runs as before and verification reports that checkpoints are unavailable. New metric `aegis_audit_checkpoint_failures_total`.
 
 ## 1.1.0 (2026-12-14)
 

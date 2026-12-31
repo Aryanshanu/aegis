@@ -61,7 +61,7 @@ The [project site](https://aryanshanu.github.io/aegis/) runs Aegis's rules in yo
 | **Agents promoting themselves** | An agent can raise its own risk label but never lower it, and can't choose where traffic is forwarded. Redirects are never followed. |
 | **Hallucinated or malicious actions** | Risky calls go to a council of different models (OpenAI, Anthropic, Mistral, Ollama) plus a deterministic skeptic. One veto blocks the call, and a judge that times out counts as a veto. |
 | **Runaway agents** | Velocity limits, loop detection, token budgets, behaviour drift and repeated denials all trip a kill switch that revokes the agent *and the exact token it used*. On Kubernetes, its pods are cut off at the network layer. |
-| **Covering tracks** | Append-only PostgreSQL ledger with a SHA-256 chain over every field. `GET /v1/audit/verify` checks the newest 500 records held by that gateway for edits, gaps and reordering. |
+| **Covering tracks** | Append-only PostgreSQL ledger with a SHA-256 chain over every field. `GET /v1/audit/verify` walks the whole ledger from genesis and reports the first edited, deleted, inserted or reordered record, and deletion of the newest records. |
 
 Everything fails closed. If OPA, Redis or a judge model is down, calls are denied, not waved through.
 
@@ -246,7 +246,7 @@ The chart runs OPA as a sidecar and autoscales the gateway. It also installs a N
 | `/v1/killswitch/restore` | `POST` | Admin | Restore an agent after review; it needs a fresh token |
 | `/v1/agents` | `GET` | Admin | Tracked agents, behaviour metrics and isolation status |
 | `/v1/audit` | `GET` | Admin | Recent audit records |
-| `/v1/audit/verify` | `GET` | Admin | Recompute the hash chain; `409` if tampering is found |
+| `/v1/audit/verify` | `GET` | Admin | Recompute the hash chain over the whole ledger and report the range checked; `409` if tampering is found. `scope=window` checks only this gateway's in-memory records; `anchor=position:hash` checks a head hash you kept elsewhere |
 | `/v1/stats` | `GET` | Admin | Aggregate gateway telemetry |
 | `/v1/stream` | `GET` | Admin | Server-sent stream of audit events |
 | `/metrics` | `GET` | Admin | Prometheus metrics |

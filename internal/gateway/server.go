@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -658,14 +659,76 @@ func (s *Server) handleAudit(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, s.audit.Recent(100))
 }
 
-// handleAuditVerify recomputes the hash chain over the in-memory audit window.
-func (s *Server) handleAuditVerify(w http.ResponseWriter, _ *http.Request) {
-	res := s.audit.Verify()
+// handleAuditVerify recomputes the hash chain. By default it streams the entire
+// PostgreSQL ledger from genesis (or, without PostgreSQL, the whole in-memory chain);
+// scope=window checks only this gateway's in-memory window. Each anchor=[root:]position:hash
+// is an externally kept checkpoint that must still be in the chain.
+func (s *Server) handleAuditVerify(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	var anchors []audit.Anchor
+	for _, raw := range q["anchor"] {
+		a, err := parseAnchor(raw)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		anchors = append(anchors, a)
+	}
+	var rep audit.VerifyReport
+	switch q.Get("scope") {
+	case "window":
+		rep = s.audit.VerifyWindow(anchors)
+	case "", "full":
+		var err error
+		rep, err = s.audit.VerifyLedger(r.Context(), audit.VerifyOptions{Anchors: anchors})
+		if err != nil {
+			slog.Error("audit: verification could not complete", "err", err)
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"valid": false, "error": "verification could not complete: " + err.Error()})
+			return
+		}
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "scope must be full or window"})
+		return
+	}
 	status := http.StatusOK
-	if !res.Valid {
+	if !rep.Valid {
 		status = http.StatusConflict
 	}
-	writeJSON(w, status, res)
+	writeJSON(w, status, rep)
+}
+
+// parseAnchor reads "position:hash" or "root:position:hash".
+func parseAnchor(raw string) (audit.Anchor, error) {
+	parts := strings.Split(raw, ":")
+	var a audit.Anchor
+	switch len(parts) {
+	case 2:
+	case 3:
+		a.Root, parts = parts[0], parts[1:]
+	default:
+		return a, fmt.Errorf("anchor %q must be position:hash or root:position:hash", raw)
+	}
+	pos, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil || pos < 1 {
+		return a, fmt.Errorf("anchor %q: position must be a positive integer", raw)
+	}
+	a.Position, a.Hash = pos, parts[1]
+	if !isHexHash(a.Hash) || (a.Root != "" && !isHexHash(a.Root)) {
+		return a, fmt.Errorf("anchor %q: hashes must be 64 hex characters", raw)
+	}
+	return a, nil
+}
+
+func isHexHash(h string) bool {
+	if len(h) != 64 {
+		return false
+	}
+	for _, c := range h {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // handleMetrics exposes gateway counters in the Prometheus text format.
@@ -704,6 +767,7 @@ func (s *Server) handleMetrics(w http.ResponseWriter, _ *http.Request) {
 	}
 	metric("aegis_policy_engine_errors_total", "OPA queries that failed.", "counter", float64(s.policy.Errors()))
 	metric("aegis_audit_persist_failures_total", "Audit records that failed to reach PostgreSQL.", "counter", float64(s.audit.PersistFailures()))
+	metric("aegis_audit_checkpoint_failures_total", "Audit chain registrations or checkpoints that failed to reach PostgreSQL.", "counter", float64(s.audit.CheckpointFailures()))
 	metric("aegis_agents_isolated", "Agents currently isolated.", "gauge", float64(len(s.killswitch.RevokedAgents())))
 }
 

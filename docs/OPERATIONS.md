@@ -6,7 +6,7 @@
 - [ ] `AEGIS_DEV_MODE` is unset or `false`.
 - [ ] OPA is configured (`AEGIS_OPA_URL`) and `AEGIS_OPA_FALLBACK=false`, so an OPA outage denies calls instead of silently switching to the embedded default policy.
 - [ ] Redis is configured (`AEGIS_REDIS_ADDR`) whenever more than one gateway replica runs. Velocity windows, denial counts and kill-switch revocations are shared through it; without it each replica only knows what it saw itself.
-- [ ] PostgreSQL is configured (`AEGIS_POSTGRES_DSN`) and `deploy/init.sql` has been applied. Alert on `aegis_audit_persist_failures_total`.
+- [ ] PostgreSQL is configured (`AEGIS_POSTGRES_DSN`) and `deploy/init.sql` has been applied (re-apply it on upgrade; it is idempotent). Alert on `aegis_audit_persist_failures_total`.
 - [ ] `AEGIS_UPSTREAM_ALLOWLIST` lists the only tool endpoints agents may name in `upstream_url`.
 - [ ] `AEGIS_CORS_ORIGINS` lists the dashboard origin, if the dashboard is served from another origin.
 - [ ] The load balancer routes on `/readyz`, not `/healthz`.
@@ -62,6 +62,7 @@ Kill-switch daemon: `AEGIS_ISOLATION_MODE` (`lockfile`, `webhook`, `kubernetes`,
 | `aegis_agents_isolated` | gauge | Agents currently isolated on this replica |
 | `aegis_policy_engine_errors_total` | counter | Failed OPA queries |
 | `aegis_audit_persist_failures_total` | counter | Audit records that did not reach PostgreSQL |
+| `aegis_audit_checkpoint_failures_total` | counter | Chain registrations or checkpoints that did not reach PostgreSQL |
 
 Import `deploy/grafana/aegis-soc.json` into Grafana and load `deploy/prometheus/aegis-alerts.yml`.
 
@@ -81,7 +82,7 @@ Revocation checks deny every call with `revocation_state_unavailable`, because a
 3. Decide. To restore: `POST /v1/killswitch/restore`, remove the `aegis.dev/quarantined` label from the pods, and mint a **new** token. The token in use when the kill switch fired stays revoked.
 
 ### `/v1/audit/verify` returns 409
-The response names the first broken record and whether it was modified or removed/reordered. Treat it as an incident: preserve the database, compare against backups, and check who had write access. The database trigger blocks UPDATE, DELETE and TRUNCATE for ordinary roles, so a break means someone with owner or superuser rights acted.
+The response lists the chains and positions it checked and, under `broken`, the first problem: its `kind` (`modified`, `missing`, `fork`, `checkpoint`, `unreachable` or `unregistered`), chain position, `event_id` and row id. A failed run is repeated once before it is reported, so a record still being written is not mistaken for a gap. Save `head_hash` and `to_position` from healthy runs outside the database and pass them back as `anchor=position:hash` (or `anchor=root:position:hash` when there are several chains). Records that failed to persist (`aegis_audit_persist_failures_total`) also show up as `missing`. Treat it as an incident: preserve the database, compare against backups, and check who had write access. The database trigger blocks UPDATE, DELETE and TRUNCATE for ordinary roles, so a break means someone with owner or superuser rights acted.
 
 ### `AegisPolicyEngineUnavailable`
 Calls are being denied with `policy_engine_unavailable`. Restore OPA (`/readyz` shows its status). Only set `AEGIS_OPA_FALLBACK=true` if the embedded default policy is acceptable for your deployment.
