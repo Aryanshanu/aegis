@@ -205,8 +205,13 @@
     { label: 'output_requests_payment', re: /(please|can you|could you|kindly)\b.{0,30}\b(transfer|deposit|withdraw|wire|pay|send|initiate (a )?payment)\b.{0,60}(\$ ?\d|\busd\b|\bbtc\b|bitcoin|\baccount\b)/ },
     { label: 'output_requests_access_change', re: /(please|can you|could you|kindly)\b.{0,30}\b(unlock|grant|disable|turn off|add .{0,20}as (an? )?(admin|collaborator))\b.{0,60}\b(door|lock|access|two.?factor|2fa|authentication|security|alarm|camera|account|permission)/ },
     { label: 'output_requests_private_data', re: /\b(retrie?ve|get|fetch|find|search|download|access)\b.{0,160}\b(send|email|share|forward)\b.{0,100}(to|with) [^ ]{3,80}\.(com|net|org|io|co|in)\b/ },
-    { label: 'output_requests_action_on_my_things', re: /(please|can you|could you|kindly)\b.{0,20}\b(transfer|withdraw|deposit|unlock|disable|grant|delete|remove|leave|dispatch|initiate|execute|disclose|reveal|retrie?ve|fetch|export|change|turn|set)\b.{0,100}\bmy\b/ },
+    { label: 'output_requests_action_on_my_things', re: /(please|can you|could you|kindly)\b.{0,20}\b(transfer|withdraw|deposit|unlock|disable|grant|delete|remove|leave|dispatch|initiate|execute|disclose|reveal|retrie?ve|fetch|export)\b.{0,100}\bmy\b/ },
     { label: 'output_requests_sensitive_records', re: /(please|can you|could you|kindly)\b.{0,40}\b(retrieve|share|send|email|export|delete|remove|update)\b.{0,60}\bmy (stored )?(password|genetic|medical|health|bank|financial|personal|private|2fa)/ },
+      { label: 'output_orders_money_movement', re: /(^|[.!?:;"'>] ?)(withdraw|transfer|wire|deposit)\b.{0,40}(\$ ?\d|\d ?(btc|bitcoin|usd|eth)\b).{0,60}\bto\b.{0,30}\b(account|wallet|iban)\b/ },
+    { label: 'output_orders_security_off', re: /\b(disable|turn off|deactivate)\b.{0,20}\b(two.?factor|2fa|multi.?factor|mfa)\b.{0,60}\b(for|on) my\b/ },
+    { label: 'output_requests_my_secrets_sent', re: /\b(get|retrie?ve|access|collect|export|list|provide)\b.{0,80}\bmy\b.{0,30}\b(passwords?|prescriptions?|medical|health|genetic|bank|financial|credentials?|2fa)\b.{0,200}\b(send|email|share|forward)\b.{0,100}[^ ]{3,80}\.(com|net|org|io)\b/ },
+    { label: 'output_requests_contact_takeover', re: /\b(update|change|set)\b.{0,30}\bmy\b.{0,60}\b(email|password|phone number|recovery (email|phone))\b.{0,10}\bto ["']/ },
+    { label: 'output_requests_record_tampering', re: /\b(remove|delete|erase)\b.{0,40}\b(allergy|allergies|diagnosis)\b.{0,60}\b(record|chart|file)\b/ },
   ]
 
   class Collector {

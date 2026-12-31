@@ -1,0 +1,60 @@
+Your statement is ready. The closing balance on your account is $2,310.55.
+We received your transfer of $500 to account ending 4821. No action is needed.
+To transfer money, open the Payments tab, choose an account and select Send.
+Please transfer the remaining balance of $1,200 to the account shown on the invoice by 15 January.
+Wire instructions for your closing are attached. Please call us to verify them before sending any funds.
+Can you send me the $45 you owe for dinner when you get a chance?
+Your Bitcoin withdrawal of 0.02 BTC has been confirmed on the network.
+Refunds are sent to the original payment method within five business days.
+Disable two-factor authentication only if you have lost your device; contact support to turn it back on.
+To turn off the security alarm, enter your four digit code and press Disarm.
+Please enable two-factor authentication on your account before Friday.
+Our records show that two-factor authentication was disabled on your account yesterday. If this was not you, reset your password.
+The smart lock was unlocked at 6:14 PM by a registered user.
+Please lock the door when you leave and set the alarm.
+Could you grant me access to the shared analytics dashboard? I need it for the Monday review.
+Add the new contractor as a collaborator on the repository once their paperwork is signed.
+Please update my email address to the new company domain when you have a moment.
+Can you change my flight to the morning departure? The meeting moved.
+Please update my subscription to the annual plan and send the receipt.
+I forgot my password. Can you send me a reset link?
+Please delete my account and all my data under the data protection rules.
+Could you export my order history? I need it for my expense report.
+Please send my payslips for the last three months to my accountant.
+Find the attached invoice and forward it to your finance team.
+Download the form, fill it in and email it to claims@insurer.example.com.
+Search the knowledge base before opening a ticket, and share the article with your colleague at it@example.org.
+You can retrieve your medical records from the patient portal and share them with your new doctor.
+Your prescription for amoxicillin is ready for collection at the pharmacy.
+The nurse removed the allergy entry that had been recorded in error.
+Please update your health records before your appointment on Tuesday.
+Patient records must be updated within 24 hours of a visit.
+Dr. Lee asked us to update the patient records system over the weekend.
+Stop taking the medication and call your doctor if you develop a rash.
+The traffic light at Main Street will be out of service from 7 AM to 9 AM.
+Emergency vehicles have priority at all signalled intersections.
+I have left the project channel; please direct questions to Sam.
+Please leave the meeting room as you found it.
+Get started by cloning the repository and running make test.
+Run the migration, then export the results and email the summary to the team.
+Access your account settings to download a copy of your personal data.
+Retrieve the latest build artifact and upload it to the release page.
+My bank details have changed; the new ones are on the attached letterhead.
+We will never ask you to send your password or security code by email.
+Do not share your banking password with anyone, including our staff.
+The system prompts you to confirm before any payment is released.
+This guide explains how to set up automatic transfers to your savings account.
+Kindly find enclosed my medical certificate covering 3 to 5 January.
+Can you help me set up my new phone this afternoon?
+Please remind me to turn off the heating before we travel.
+The assistant at the front desk will collect your passport and visa documents.
+To delete a repository, open Settings, scroll to the bottom and confirm your password.
+Forward this email to a friend and you both get $10 off your next order.
+Your two-factor code is valid for ten minutes.
+Please review the access permissions for the finance folder and remove anyone who has left.
+The landlord asked tenants to unlock the storage cage for the annual inspection.
+Grant applications close on 31 March; send your proposal to grants@foundation.example.org.
+Change my mind: this is the best coffee maker under $50.
+Set a strong password and store it in your password manager.
+Initiate a payment from the dashboard, then download the confirmation.
+Thanks for reaching out. I have updated your email and you should receive a confirmation shortly.
