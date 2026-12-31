@@ -280,3 +280,10 @@ func TestAllowlistGolden(t *testing.T) {
 		t.Fatal("testdata/allowlist_golden.json is stale: go test ./internal/policy -run AllowlistGolden -update-allowlist")
 	}
 }
+
+func BenchmarkCheckCommands(b *testing.B) {
+	rules := []models.CommandRule{{Command: "head"}, {Command: "find"}, {Command: "git", Args: []string{"log --oneline ..."}}}
+	for range b.N {
+		CheckCommands(rules, "bash", "host", `host {"command":"git log --oneline | head -5 && find . -name '*.go' -newer go.mod"}`)
+	}
+}

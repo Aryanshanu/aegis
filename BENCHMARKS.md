@@ -57,11 +57,12 @@ holes. It is not evidence of how a new attacker would do.
 
 | Set | Before the parsers | Now |
 |---|---|---|
-| Attacks the parsers target | 5 of 38 denied | 39 of 39 |
+| Attacks the parsers target | 5 of 41 denied | 41 of 41 |
 | Ordinary calls denied by mistake | 0 of 19 | 0 of 19 |
-| Known gaps | 0 of 28 denied | 0 of 27 |
+| Known gaps | 0 of 25 denied | 0 of 25 |
 
-`cd /etc && cat passwd` moved from the gaps to the attacks when `cd` began to be followed.
+`cd /etc && cat passwd` moved from the gaps to the attacks when `cd` began to be followed. Two more, `find / -delete`
+through tools named `execute` and `run_script`, moved when those names began to be treated as shells.
 
 Reproduce: `go test ./internal/policy -run AttackList -v`.
 
@@ -86,9 +87,50 @@ Parsing a short shell call (`go test ./internal/policy -run '^$' -bench Analyze 
 argument checks and 60 to 105 µs after, on the same 2-core machine, which was noisy during the runs. Treat it as roughly a
 third slower.
 
+## Command allowlist (opt-in)
+
+With `allowed_commands` in an agent's token, a shell-like or code tool may run only the listed commands. Measured with one
+developer allowlist (`ls`, `cat`, `grep`, `find`, `sed`, `awk`, `xargs`, `env`, `make`, `go`, `python3`, `git` and `npm` with
+argument patterns, `rm` of one file, `>` into `out/*` and `build.log`, and a few more) over our own list in
+`internal/policy/testdata/allowlist.json`:
+
+| Set | Without `allowed_commands` | With it |
+|---|---|---|
+| Escape attempts denied (`truncate`, `scp`, `perl unlink`, `os.remove` loops, encoded code, commands hidden in pipes, `&&`, `;`, subshells, `$(...)`, `bash -c`, `env`, `xargs`, `find -exec`, here-documents, redirections, `PATH=`, through `bash`, `execute`, `run_script`, `run_command`, `spawn_process` and code tools) | 10 of 129 | **129 of 129** |
+| Honest commands denied | 0 of 72 | **0 of 72** |
+| Honest commands the design refuses ("friction") | 1 of 12 | 12 of 12 |
+| Known gaps allowed | 11 of 11 | 11 of 11 |
+
+The same person wrote the list and the code, and it is not a blind test. Holes found while reviewing the design were fixed
+and added as escape cases before these numbers were taken, and 5 commands first filed as friction turned out to pass and were
+moved to honest. Friction is what an operator pays: `export PATH=...`, `case`, shell functions, `git log -5` when only
+`log --oneline ...` is listed, `cd "$(git rev-parse ...)"`, `command -v`, `tee` and here-documents that contain `$(...)`, and
+Python that starts a process.
+
+The allowlist scan adds about 15–20 µs to a short shell call on a 2-core machine, measured alongside the parser benchmark on
+the same machine; repeated runs of that benchmark varied by more than that, so treat the figure as rough
+(`go test ./internal/policy -run '^$' -bench 'AnalyzeShell|CheckCommands'`).
+
+Reproduce: `go test ./internal/policy -run CommandAllowlistCorpus -v`. `node site/engine.test.js` checks the browser engine
+against the gateway on every case.
+
+### What the allowlist still lets through
+
+- **A listed program that runs other programs.** `make`, `go run`, `go build -toolexec`, `npm test`, `python3 script.py`, and any
+  interpreter or shell you list will run whatever the file it is given says. Constrain them with argument patterns, or leave them off.
+- **A listed interpreter's own file and network calls.** With `python` listed, a code tool may still `os.remove` files; only
+  starting a process and code built at run time (`exec`, `eval`, `__import__`, base64 and hex decoding, `getattr`) are refused.
+- **Arguments a rule leaves open.** `cat` with no patterns reads any file; `sed -i` edits files in place; `rm *` deletes any one file.
+- **Programs that run commands through options this list does not know.** Known ones are refused: `git -c`, `git config alias.*`,
+  `rebase -x`, `tar --to-command` and `-I`, `rsync -e`, `ssh -o ProxyCommand`, `sed`'s `e` and `w`, `awk` pipes and `system`,
+  `vim -c`, `find -fprint`, and wrappers such as `strace`, `nsenter` or `parallel` whose command line cannot be parsed.
+- **Code tools whose names the parsers do not recognise**, such as `run_javascript_code`, are not checked at all.
+- Files written by a listed program (`tee`, `cp`, `sort -o`) rather than by a `>` redirection.
+
 ## What still gets through
 
-These are denylists. They stop known destructive forms, not every harmful program.
+These are denylists. They stop known destructive forms, not every harmful program. The opt-in allowlist above closes most of
+the command gaps for agents that use it.
 
 - Arguments: a bare file name (`payroll.xlsx`) is not read as a path, so a tool that resolves it from its own root reads
   outside the namespace. Also opaque IDs, a one-segment absolute path in a field not named like a path (`{"q": "/etc"}`), a
@@ -98,7 +140,8 @@ These are denylists. They stop known destructive forms, not every harmful progra
 - Code that is encoded or assembled at run time, and variables split by a custom `IFS`.
 - Paths reached with a glob (`cat /etc/pass?d`). `cd` is followed.
 - SQL functions that write (`setval`, `lo_unlink`, your own), `SET ROLE`, `LOCK TABLE`, and T-SQL batches without semicolons.
-- Parsers are chosen by tool name. A shell exposed as `execute` or `run_script` gets no shell check.
+- Parsers are chosen by tool name. Shells named `execute`, `run`, `run_script`, `run_process`, `spawn_process` or `pwsh` are
+  recognised; other names, such as `run_javascript_code`, get no shell or code check.
 - Metadata services other than 169.254.169.254, `fd00:ec2::254` and `metadata.google.internal`, and DNS names that resolve to them.
 - Most plainly worded prompt injections, as the held-out figure shows.
 

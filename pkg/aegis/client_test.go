@@ -69,3 +69,32 @@ func TestSDKUnreachableGateway(t *testing.T) {
 		t.Fatal("expected a connection error")
 	}
 }
+
+func TestSDKMintsCommandAllowlist(t *testing.T) {
+	cfg := config.Load()
+	cfg.ForensicDumpDir = t.TempDir()
+	cfg.JWTSecret = "sdk-test-jwt-secret-0123456789abcdef0123"
+	cfg.AdminToken = "sdk-test-admin-token-0123456789abcdef01"
+	srv := gateway.NewServer(cfg)
+	defer srv.Close()
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	ctx := context.Background()
+	admin := aegis.NewAdminClient(ts.URL, cfg.AdminToken)
+	tok, err := admin.MintToken(ctx, aegis.AgentIdentity{AgentID: "runner", AllowedTools: []string{"run_command"}, AllowedTargets: []string{"*"}, MaxRisk: "high",
+		AllowedCommands: []aegis.CommandRule{{Command: "ls"}, {Command: "git", Args: []string{"status"}}}}, time.Hour)
+	if err != nil {
+		t.Fatalf("mint with allowed_commands: %v", err)
+	}
+	agent := aegis.NewClient(ts.URL, tok)
+	call := func(cmd string) aegis.Verdict {
+		resp, _ := agent.Intercept(ctx, aegis.ToolCallRequest{Tool: "run_command", Target: "host", Arguments: map[string]any{"command": cmd}})
+		return resp.Verdict
+	}
+	if v := call("ls && git status"); v != aegis.VerdictAllow {
+		t.Fatalf("listed commands: %s", v)
+	}
+	if v := call("ls; chmod 777 x"); v != aegis.VerdictDenyPolicy {
+		t.Fatalf("unlisted command: %s", v)
+	}
+}
