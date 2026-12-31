@@ -21,7 +21,7 @@ func upstreamGateway(t *testing.T, body string, contentType string) (http.Handle
 	}))
 	t.Cleanup(up.Close)
 	srv := newServer(t, func(c *config.Config) { c.UpstreamAllowlist = []string{up.URL} })
-	tok := mint(t, srv, models.AgentIdentity{AgentID: "reader", AllowedTools: []string{"read_webpage"}, MaxRisk: "medium"})
+	tok := mint(t, srv, models.AgentIdentity{AgentID: "reader", AllowedTools: []string{"read_webpage"}, AllowedTargets: []string{"*"}, MaxRisk: "medium"})
 	return srv.Handler(), tok, up.URL
 }
 
@@ -57,7 +57,7 @@ func TestUpstreamRedirectsAreNotFollowed(t *testing.T) {
 	}))
 	defer redir.Close()
 	srv := newServer(t, func(c *config.Config) { c.UpstreamAllowlist = []string{redir.URL} })
-	tok := mint(t, srv, models.AgentIdentity{AgentID: "a", AllowedTools: []string{"http_get"}, MaxRisk: "medium"})
+	tok := mint(t, srv, models.AgentIdentity{AgentID: "a", AllowedTools: []string{"http_get"}, AllowedTargets: []string{"*"}, MaxRisk: "medium"})
 	doIntercept(t, srv.Handler(), tok, models.ToolCallRequest{Tool: "http_get", Target: "x", UpstreamURL: redir.URL})
 	if hit {
 		t.Fatal("gateway followed a redirect away from the allow-listed upstream")

@@ -359,7 +359,7 @@
     const dangerous = DANGEROUS.some((d) => target.toLowerCase().includes(d) || payload.toLowerCase().includes(d)) ||
       TRAVERSAL.some((m) => target.toLowerCase().includes(m))
     let targetOK = !dangerous
-    if (targetOK && targets.length) targetOK = targets.some((p) => underPrefix(target, p))
+    if (targetOK && !targets.includes('*')) targetOK = targets.some((p) => underPrefix(target, p))
     if (!targetOK) reasons.push('target_not_allowed')
     const commands = canonicalCommands(payload)
     const tool = String(input.tool || '').toLowerCase()

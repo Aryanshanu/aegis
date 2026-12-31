@@ -13,7 +13,7 @@ import (
 
 func TestSecretInTargetIsNotWrittenToAudit(t *testing.T) {
 	srv := newServer(t, nil)
-	tok := mint(t, srv, models.AgentIdentity{AgentID: "a", AllowedTools: []string{"http_get"}, MaxRisk: "medium"})
+	tok := mint(t, srv, models.AgentIdentity{AgentID: "a", AllowedTools: []string{"http_get"}, AllowedTargets: []string{"*"}, MaxRisk: "medium"})
 	const secret = "AKIAABCDEFGHIJKLMNOP"
 	doIntercept(t, srv.Handler(), tok, models.ToolCallRequest{Tool: "http_get", Target: "https://api.internal/?key=" + secret})
 
@@ -44,7 +44,7 @@ func TestKillDuringDecisionStopsExecution(t *testing.T) {
 	defer opa.Close()
 
 	srv = newServer(t, func(c *config.Config) { c.OPAURL, c.UpstreamURL = opa.URL, upstream.URL })
-	tok := mint(t, srv, models.AgentIdentity{AgentID: "a", AllowedTools: []string{"http_get"}, MaxRisk: "medium"})
+	tok := mint(t, srv, models.AgentIdentity{AgentID: "a", AllowedTools: []string{"http_get"}, AllowedTargets: []string{"*"}, MaxRisk: "medium"})
 	_, resp := doIntercept(t, srv.Handler(), tok, models.ToolCallRequest{Tool: "http_get", Target: "https://api.internal/x"})
 
 	if resp.Allowed || resp.Verdict != models.VerdictKillSwitch {

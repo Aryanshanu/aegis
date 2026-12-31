@@ -131,7 +131,7 @@ func TestRiskHintCannotDowngrade(t *testing.T) {
 
 func TestAgentCannotChooseUpstream(t *testing.T) {
 	srv := newServer(t, func(c *config.Config) { c.UpstreamAllowlist = []string{"https://tools.internal/"} })
-	tok := mint(t, srv, models.AgentIdentity{AgentID: "a", AllowedTools: []string{"http_get"}, MaxRisk: "medium"})
+	tok := mint(t, srv, models.AgentIdentity{AgentID: "a", AllowedTools: []string{"http_get"}, AllowedTargets: []string{"*"}, MaxRisk: "medium"})
 	h := srv.Handler()
 
 	rec, _ := doIntercept(t, h, tok, models.ToolCallRequest{Tool: "http_get", Target: "x", UpstreamURL: "http://169.254.169.254/latest/meta-data/"})
@@ -178,7 +178,7 @@ func TestHRvsFinanceRepeatedProbingFiresKillSwitch(t *testing.T) {
 func TestRevokedTokenStaysDeadAfterRestore(t *testing.T) {
 	srv := newServer(t, func(c *config.Config) { c.DevMode = true })
 	h := srv.Handler()
-	id := models.AgentIdentity{AgentID: "ops", AllowedTools: []string{"http_get"}, MaxRisk: "medium"}
+	id := models.AgentIdentity{AgentID: "ops", AllowedTools: []string{"http_get"}, AllowedTargets: []string{"*"}, MaxRisk: "medium"}
 	old := mint(t, srv, id)
 
 	rec := httptest.NewRecorder()
@@ -218,7 +218,7 @@ func tokenID(t *testing.T, srv *Server, tok string) string {
 func TestAuditVerifyAndMetrics(t *testing.T) {
 	srv := newServer(t, func(c *config.Config) { c.AdminToken = testAdminToken })
 	h := srv.Handler()
-	tok := mint(t, srv, models.AgentIdentity{AgentID: "a", AllowedTools: []string{"http_get"}, MaxRisk: "medium"})
+	tok := mint(t, srv, models.AgentIdentity{AgentID: "a", AllowedTools: []string{"http_get"}, AllowedTargets: []string{"*"}, MaxRisk: "medium"})
 	for i := 0; i < 3; i++ {
 		doIntercept(t, h, tok, models.ToolCallRequest{Tool: "http_get", Target: "x"})
 	}
@@ -257,7 +257,7 @@ func TestCORSIsNotWildcardOutsideDevMode(t *testing.T) {
 func TestEventIDsAreUniqueUnderLoad(t *testing.T) {
 	srv := newServer(t, func(c *config.Config) { c.MaxRequestsPerWindow = 1000; c.DevMode = true })
 	h := srv.Handler()
-	tok := mint(t, srv, models.AgentIdentity{AgentID: "a", AllowedTools: []string{"http_get"}, MaxRisk: "medium"})
+	tok := mint(t, srv, models.AgentIdentity{AgentID: "a", AllowedTools: []string{"http_get"}, AllowedTargets: []string{"*"}, MaxRisk: "medium"})
 	seen := map[string]bool{}
 	for i := 0; i < 200; i++ {
 		_, resp := doIntercept(t, h, tok, models.ToolCallRequest{Tool: "http_get", Target: "x", Arguments: map[string]any{"i": i}})

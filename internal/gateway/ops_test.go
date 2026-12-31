@@ -44,7 +44,7 @@ func TestReadyz(t *testing.T) {
 func TestMetricsHistogramAndVerdicts(t *testing.T) {
 	srv := newServer(t, func(c *config.Config) { c.AdminToken = testAdminToken })
 	h := srv.Handler()
-	tok := mint(t, srv, models.AgentIdentity{AgentID: "a", AllowedTools: []string{"http_get"}, MaxRisk: "medium"})
+	tok := mint(t, srv, models.AgentIdentity{AgentID: "a", AllowedTools: []string{"http_get"}, AllowedTargets: []string{"*"}, MaxRisk: "medium"})
 	doIntercept(t, h, tok, models.ToolCallRequest{Tool: "http_get", Target: "x"})
 	doIntercept(t, h, tok, models.ToolCallRequest{Tool: "execute_shell", Target: "x"})
 	doIntercept(t, h, "bad-token", models.ToolCallRequest{Tool: "http_get"})

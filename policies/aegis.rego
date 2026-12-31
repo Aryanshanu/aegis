@@ -24,9 +24,9 @@ tool_allowed if {
 	"*" in input.agent.allowed_tools
 }
 
-# Target allowlist check when agent specifies allowed_targets
+# Deny by default: an empty allowed_targets grants nothing; "*" opts in to any target.
 target_allowed if {
-	count(input.agent.allowed_targets) == 0
+	"*" in input.agent.allowed_targets
 	not dangerous_system_target
 }
 

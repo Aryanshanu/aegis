@@ -171,7 +171,7 @@ class TestFrameworkIntegrations(unittest.TestCase):
         with self.assertRaises(PermissionError):
             AegisAdmin(self.gateway_url, "wrong-token").agents()
         admin = AegisAdmin(self.gateway_url, self.admin_token)
-        token = admin.mint_token("python-admin-agent", allowed_tools=["http_get"], max_risk="medium")
+        token = admin.mint_token("python-admin-agent", allowed_tools=["http_get"], allowed_targets=["*"], max_risk="medium")
         client = AegisClient(self.gateway_url, token)
 
         # The local tool server returns a page carrying an injected instruction.

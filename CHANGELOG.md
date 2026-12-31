@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+**Breaking:** an empty `allowed_targets` now denies every target (it used to allow any). Before upgrading, list each agent's targets, or set `["*"]` to keep the old behaviour. The mint endpoint and Python client warn when the list is empty.
+
 - SQL and shell rules cover write statements and command forms they missed, including ones hidden by JSON escaping or SQL comments.
 - A target prefix grants a namespace only when it ends in `/`, `.` or `:`; `hr` no longer reaches `hr-private`.
 - Secrets in a target are masked in the audit ledger, logs and forensic dumps.

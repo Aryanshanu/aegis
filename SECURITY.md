@@ -40,7 +40,7 @@ the LLM Council and why policy, not detection, is the primary control. Redaction
 and will miss secrets with no recognisable shape. Without Redis, revocations are per replica.
 An operator with database owner rights can bypass the append-only triggers; the hash chain
 makes that detectable, not impossible. `/v1/audit/verify` reads the gateway's in-memory window of
-500 records, not the whole PostgreSQL ledger. A token with an empty `allowed_targets` may name any
+500 records, not the whole PostgreSQL ledger. A token with `"*"` in `allowed_targets` may name any
 target except the protected system paths. The SQL and shell rules are regular expressions, not
 parsers: quoting and encoding tricks can get past them. Revocation is checked when a request
 arrives and again just before the tool runs; a call already forwarded is not cancelled.

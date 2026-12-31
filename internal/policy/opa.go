@@ -181,7 +181,8 @@ func evaluateEmbedded(in opaInput) models.PolicyDecision {
 
 	dangerousSystem := containsDangerousTarget(in.Target) || containsDangerousTarget(in.PayloadText) || containsTraversal(in.Target)
 	targetAllowed := !dangerousSystem
-	if targetAllowed && len(in.Agent.AllowedTargets) > 0 {
+	// Deny by default: no listed target means no target. "*" opts in to any.
+	if targetAllowed && !slices.Contains(in.Agent.AllowedTargets, "*") {
 		matched := false
 		for _, prefix := range in.Agent.AllowedTargets {
 			if underPrefix(in.Target, prefix) {

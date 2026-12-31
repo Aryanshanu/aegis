@@ -571,10 +571,16 @@ func (s *Server) handleMintToken(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"agent_id": body.AgentID,
 		"token":    tok,
-	})
+	}
+	if len(body.AllowedTargets) == 0 {
+		const warning = `allowed_targets is empty, so every tool call by this agent will be denied; list its targets, or use ["*"] to allow any`
+		slog.Warn(warning, "agent_id", body.AgentID)
+		resp["warnings"] = []string{warning}
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleKillSwitchTrigger(w http.ResponseWriter, r *http.Request) {

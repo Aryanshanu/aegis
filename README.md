@@ -176,7 +176,9 @@ Each of these was allowed before and now has a test:
 | A kill that fires while the request is still being decided | the tool does not run |
 | Override instructions in Spanish or polite English | detected |
 
-A scope that ends in `/`, `.` or `:` covers everything under it; any other scope covers that exact target and its `/` and `?` children. An empty `allowed_targets` places no limit on the target beyond the protected system paths.
+A scope that ends in `/`, `.` or `:` covers everything under it; any other scope covers that exact target and its `/` and `?` children. 
+
+> **Set `allowed_targets` when you onboard an agent.** It is deny by default: an agent with no listed target can call nothing. Use `["*"]` to allow any target except the protected system paths. Upgrading from 1.1.0 or earlier, where an empty list allowed anything? Add targets to your token requests first.
 
 Pattern rules can still be worded around. Use a read-only database account and a sandbox as well.
 

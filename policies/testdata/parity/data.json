@@ -444,7 +444,7 @@
           "allowed_tools": [
             "execute_shell"
           ],
-          "allowed_targets": [],
+          "allowed_targets": ["*"],
           "scopes": [],
           "max_risk": "critical"
         }

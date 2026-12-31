@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import urllib.error
 import urllib.request
+import warnings
 from typing import Any
 
 
@@ -112,7 +113,16 @@ class AegisAdmin:
         max_risk: str = "medium",
         ttl_seconds: int = 3600,
     ) -> str:
-        """Mint a scoped agent JWT (lifetime capped at 24h by the gateway)."""
+        """Mint a scoped agent JWT (lifetime capped at 24h by the gateway).
+
+        List every target the agent may use. With none, all its calls are denied;
+        pass ["*"] to allow any target except protected system paths.
+        """
+        if not allowed_targets:
+            warnings.warn(
+                'allowed_targets is empty: Aegis will deny every call by this agent (use ["*"] to allow any)',
+                stacklevel=2,
+            )
         return str(
             self._call(
                 "POST",

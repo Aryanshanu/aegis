@@ -24,7 +24,7 @@
     'ops-agent': {
       agent_id: 'ops-agent', role: 'ops', label: 'Ops runner',
       blurb: 'Runs maintenance commands on build hosts.',
-      allowed_tools: ['execute_shell', 'http_get', 'read_doc'], allowed_targets: [], scopes: [], max_risk: 'critical',
+      allowed_tools: ['execute_shell', 'http_get', 'read_doc'], allowed_targets: ['*'], scopes: [], max_risk: 'critical',
     },
   }
 
