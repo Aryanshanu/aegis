@@ -200,6 +200,7 @@ func evaluateEmbedded(in opaInput) models.PolicyDecision {
 	if !targetAllowed {
 		reasons = append(reasons, "target_not_allowed")
 	}
+	reasons = append(reasons, deniedArguments(found.ArgumentTargets, in.Agent.AllowedTargets)...)
 
 	commands := canonicalCommands(in.PayloadText)
 	tool := strings.ToLower(in.Tool)
@@ -222,6 +223,52 @@ func evaluateEmbedded(in opaInput) models.PolicyDecision {
 		Reasons:         reasons,
 		RequiresCouncil: requiresCouncil,
 	}
+}
+
+// deniedArguments mirrors denied_argument_fields in policies/aegis.rego: every path,
+// URL or host named in the arguments must be allowed as a target would be.
+func deniedArguments(refs []ArgumentTarget, allowed []string) []string {
+	if slices.Contains(allowed, "*") {
+		return nil // protected system paths are checked by ProtectedTarget
+	}
+	var out []string
+	for _, r := range refs {
+		reason := "argument_target_not_allowed:" + r.Field
+		if !argumentAllowed(r, allowed) && !slices.Contains(out, reason) {
+			out = append(out, reason)
+		}
+	}
+	return out
+}
+
+func argumentAllowed(r ArgumentTarget, allowed []string) bool {
+	if r.Escapes {
+		return false
+	}
+	var forms []string
+	switch {
+	case r.Kind == "host":
+		forms = []string{"https://" + r.Value + "/", "http://" + r.Value + "/"}
+		if slices.Contains(allowed, r.Value) {
+			return true
+		}
+	case strings.HasPrefix(r.Value, "//"): // a URL with no scheme
+		forms = []string{"https:" + r.Value, "http:" + r.Value}
+	default:
+		forms = []string{r.Value}
+	}
+	// A directory named without its slash: cd /srv/app under "/srv/app/".
+	if f := forms[len(forms)-1]; !strings.HasSuffix(f, "/") {
+		forms = append(forms, f+"/")
+	}
+	for _, f := range forms {
+		for _, p := range allowed {
+			if underPrefix(f, p) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func containsDangerousTarget(s string) bool {

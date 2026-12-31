@@ -414,20 +414,26 @@
   }
 
   function extractTexts(target, payload) {
-    const texts = [], hosts = []
+    const texts = [], fields = [], hosts = []
+    const argKey = (k) => k || 'arguments'
     // The payload starts with the target; skip it, so braces there cannot hide the JSON.
     const head = target.trim()
     if (head && payload.startsWith(head)) {
       texts.push(head)
+      fields.push('')
       payload = payload.slice(head.length)
     }
     const found = findJSON(payload)
-    if (!found) return [[...texts, payload.trim()], hosts]
+    if (!found) {
+      const p = trimSpace(payload)
+      return p ? [[...texts, p], [...fields, 'payload'], hosts] : [texts, fields, hosts]
+    }
     let nested = 0
     const [start, end, value] = found
     const walk = (v, key) => {
       if (typeof v === 'string') {
         texts.push(v)
+        fields.push(argKey(key))
         if (ADDRESS_KEYS.has(key.toLowerCase())) hosts.push(v)
         // Some tools take their arguments as a JSON string.
         const t = v.trim()
@@ -443,7 +449,10 @@
         }
       } else if (Array.isArray(v)) {
         const argv = stringList(v)
-        if (argv.length) texts.push(quoteAll(argv))
+        if (argv.length) {
+          texts.push(quoteAll(argv))
+          fields.push(JOINED + argKey(key))
+        }
         v.forEach((item) => walk(item, key))
       } else if (v && typeof v === 'object') {
         const keys = Object.keys(v).sort()
@@ -451,15 +460,23 @@
           if (typeof v[k] !== 'string' || !COMMAND_KEYS.has(k.toLowerCase())) continue
           for (const other of keys) {
             const argv = stringList(v[other])
-            if (argv.length) texts.push(v[k] + ' ' + quoteAll(argv))
+            if (argv.length) {
+              texts.push(v[k] + ' ' + quoteAll(argv))
+              fields.push(JOINED + argKey(k))
+            }
           }
         }
         for (const k of keys) walk(v[k], k)
       }
     }
     walk(value, '')
-    for (const rest of [payload.slice(0, start), payload.slice(end)]) if (rest.trim()) texts.push(rest.trim())
-    return [texts, hosts]
+    for (const rest of [payload.slice(0, start), payload.slice(end)]) {
+      if (trimSpace(rest)) {
+        texts.push(trimSpace(rest))
+        fields.push('')
+      }
+    }
+    return [texts, fields, hosts]
   }
 
   const RAW_DISK = /^\/dev\/(sd|hd|vd|xvd|nvme|mmcblk|disk)/
@@ -529,10 +546,13 @@
   }
 
   class ShellScan {
-    constructor() {
+    constructor(refs) {
       this.forbidden = false
       this.words = []
       this.work = 0
+      this.refs = refs // paths and hosts in the words
+      this.field = '' // the argument being parsed
+      this.cwd = '' // the directory set by the last cd
     }
 
     spend(n) {
@@ -552,7 +572,7 @@
 
     lex(src, depth) {
       const cmds = [], vars = new Map()
-      let cur = { words: [], piped: false, herestr: [], heredoc: false }
+      let cur = { words: [], piped: false, herestr: [], redirs: [], heredoc: false }
       let b = '', w = { text: '' }, have = false, redirect = ''
 
       const endWord = () => {
@@ -568,14 +588,17 @@
             vars.set(w.text.slice(0, eq).replace(/\+$/, ''), w.text.slice(eq + 1))
           }
           cur.words.push(...expandBraces(w))
-        } else if (w.text.includes('/dev/tcp/') || w.text.includes('/dev/udp/') || (redirect.includes('>') && RAW_DISK.test(w.text))) this.forbidden = true
+        } else {
+          cur.redirs.push(w.text)
+          if (w.text.includes('/dev/tcp/') || w.text.includes('/dev/udp/') || (redirect.includes('>') && RAW_DISK.test(w.text))) this.forbidden = true
+        }
         redirect = ''
         w = { text: '' }
       }
       const endCommand = (pipe) => {
         endWord()
         if (cur.words.length || cur.herestr.length) cmds.push(cur)
-        cur = { words: [], piped: pipe, herestr: [], heredoc: false }
+        cur = { words: [], piped: pipe, herestr: [], redirs: [], heredoc: false }
         redirect = ''
       }
       const add = (t) => {
@@ -713,12 +736,63 @@
         while (words.length && KEYWORDS.has(words[0].text)) words = words.slice(1)
       }
       if (!words.length) return
+      this.shellWords(words, c.redirs || [])
       // A command name assembled by substitution or a glob cannot be vetted.
       const n = commandName(words[0].text)
       if (words[0].dynamic || (!words[0].quoted && words[0].text.includes('/') && /[*?[]/.test(n))) this.forbidden = true
       this.argv(words, c, src, depth)
       // After a wrapper (sudo -u x, xargs -n1, timeout 5) any later word may be the command.
       if (WRAPPERS.has(commandName(words[0].text))) for (let i = 1; i < words.length && i < 64; i++) this.argv(words.slice(i), c, src, depth)
+    }
+
+    // The operands of one simple command; cd is followed, so "cd /etc && cat passwd"
+    // is seen as reading /etc/passwd.
+    shellWords(words, redirs) {
+      // The target and the prompt context are parsed as shell too, but name no argument.
+      const refs = this.refs && this.field ? this.refs : new RefScan('', '')
+      const field = this.field
+      const name = commandName(words[0].text)
+      if (words[0].text.includes('/') && !STD_BIN.test(words[0].text)) refs.word(field, words[0].text)
+      let pattern = !PATTERN_COMMANDS.has(name), skipNext = false
+      const operands = []
+      for (const w of words.slice(1)) {
+        let t = w.text
+        if (skipNext) {
+          skipNext = false
+          continue
+        }
+        if (!pattern && (t === '-e' || t === '--regexp' || t === '--expression')) {
+          skipNext = pattern = true
+          continue
+        }
+        if (!pattern && t.startsWith('-')) continue
+        if (!pattern) {
+          pattern = true
+          continue
+        }
+        if (t.startsWith('-')) {
+          const k = t.indexOf('=')
+          if (k < 0) continue
+          t = t.slice(k + 1)
+        } else if (ASSIGNMENT.test(t)) t = t.slice(t.indexOf('=') + 1)
+        operands.push(t)
+        if (HOST_COMMANDS.has(name) && (DOTTED_TLD.test(t.toLowerCase()) || t.startsWith('['))) refs.hostWord(field, t)
+        else refs.word(field, t)
+      }
+      redirs.forEach((t) => refs.word(field, t))
+      if (name === 'cd' || name === 'pushd') {
+        const dir = operands[0] || ''
+        if (dir === '' || dir === '-' || dir.includes('$')) this.cwd = ''
+        else if (dir.startsWith('/') || dir.startsWith('~') || this.cwd === '') this.cwd = dir
+        else this.cwd = this.cwd + '/' + dir
+        this.spend(this.cwd.length) // a cd loop that outgrows the budget is refused
+        return
+      }
+      if (this.cwd) {
+        for (const t of [...operands, ...redirs]) {
+          if (t && !t.startsWith('/') && !t.startsWith('~') && !t.includes('://') && this.spend(this.cwd.length + t.length)) this.words.push(this.cwd + '/' + t)
+        }
+      }
     }
 
     argv(words, c, src, depth) {
@@ -745,7 +819,7 @@
             // Only this -exec's own command, so the cost stays linear.
             let end = i + 2
             while (end < args.length && !FIND_STOPS.has(args[end].text)) end++
-            this.command({ words: args.slice(i + 1, end), piped: false, herestr: [] }, src, depth + 1)
+            this.command({ words: args.slice(i + 1, end), piped: false, herestr: [], redirs: [] }, src, depth + 1)
           }
         })
       } else if (name.startsWith('mkfs') || DESTROYERS.has(name) || NETWORK.has(name)) this.forbidden = true
@@ -1065,17 +1139,316 @@
     })
   }
 
+  // ------------------------------------- argument targets (references.go)
+
+  const MAX_REFS = 256
+  const MODE_PROSE = 0, MODE_PROSE_EXEC = 1, MODE_WORD = 2
+  const SPACES = '\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff'
+  const PERCENT_ANY = /%[0-9A-Fa-f]{2}/g
+  const LEFTOVER = /%(2e|2f|5c|00)/i
+  const SCHEME_RE = /^([A-Za-z][A-Za-z0-9+.\-]*):([^\n]*)$/
+  // Go's \s is [\t\n\f\r ]; spelled out so both engines read the same characters.
+  const URL_IN_TEXT = /[a-z][a-z0-9+.\-]*:\/\/[^\t\n\f\r "'<>`]+|\bhttps?:\/*[^\t\n\f\r /"'<>`][^\t\n\f\r "'<>`]*/gi
+  const TOKEN_SEP = new RegExp('[' + SPACES + '"\'`()<>\\[\\]{},;|=]+')
+  const SPACE_RE = new RegExp('[' + SPACES + ']')
+  const TRIM_SPACE = /^[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/g
+  const trimSpace = (s) => s.replace(TRIM_SPACE, '')
+  const TRAILING = /[.,:;!?]+$/
+  const URL_TRAIL = /[.,:;!?)\]}]+$/
+  const DRIVE = /^[A-Za-z]:\//
+  const EXTENSION = /[^./]\.[A-Za-z][A-Za-z0-9]{0,5}$/
+  const NUMERIC = /^[0-9.:\-]*$/
+  const LETTER = /[A-Za-z]/
+  const HOST_LIKE = /^[a-z0-9_]([a-z0-9_\-]*[a-z0-9_])?(\.[a-z0-9_]([a-z0-9_\-]*[a-z0-9_])?)*\.?(:[0-9]{1,5})?$|^\[[0-9a-f:.]+\](:[0-9]{1,5})?$/
+  const DOTTED_TLD = /^[a-z0-9_\-.]*\.[a-z]{2,}\.?(:[0-9]{1,5})?$/
+  const SCP_LIKE = /^(?:[^@/\t\n\f\r :]+@)?([A-Za-z0-9_.\-]+|\[[0-9A-Fa-f:.]+\]):([/~][^\n]*)?$/
+  const USER_HOST = /^[^@/\t\n\f\r :]+@([A-Za-z0-9_.\-]+|\[[0-9A-Fa-f:.]+\])(:[^\n]*)?$/
+  const STD_BIN = /^\/(usr\/(local\/)?)?s?bin\/[^/]+$/
+  const MIME_TYPES = new Set(['application', 'text', 'image', 'audio', 'video', 'multipart', 'font', 'model', 'message'])
+  const PATH_WORDS = new Set(['path', 'paths', 'file', 'files', 'filename', 'filenames', 'filepath', 'dir', 'dirs', 'directory', 'directories', 'folder', 'folders',
+    'cwd', 'workdir', 'location', 'dest', 'destination', 'src', 'target', 'targets'])
+  const URL_WORDS = new Set(['url', 'urls', 'uri', 'uris', 'href', 'link', 'links', 'endpoint', 'webhook', 'callback'])
+  const HOST_WORDS = new Set(['host', 'hosts', 'hostname', 'server', 'ip', 'addr', 'address', 'domain', 'remote'])
+  const PATTERN_COMMANDS = new Set(['grep', 'egrep', 'fgrep', 'rg', 'ag', 'sed', 'awk', 'gawk', 'mawk', 'nawk', 'jq'])
+  const HOST_COMMANDS = new Set(['ssh', 'scp', 'sftp', 'rsync', 'ping', 'telnet', 'dig', 'host', 'nslookup', 'mosh', 'traceroute', 'ftp'])
+  const SQL_FILE_WORDS = new Set(['from', 'to', 'into', 'infile', 'outfile', 'dumpfile', 'location', 'url', 'stage'])
+  const JOINED = '\u0000' // a command line rebuilt from an argument vector
+
+  function keyClass(key) {
+    const words = key.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().split(/[^A-Za-z0-9]+/).filter(Boolean)
+    const last = words[words.length - 1] || ''
+    return PATH_WORDS.has(last) ? 'path' : URL_WORDS.has(last) ? 'url' : HOST_WORDS.has(last) ? 'host' : ''
+  }
+  const fieldName = (key) => key.replace(/[^A-Za-z0-9_.\-]/gu, '_').slice(0, 64) || 'arguments'
+  const decodeTwice = (s) => {
+    for (let i = 0; i < 2; i++) s = s.replace(PERCENT_ANY, (m) => String.fromCharCode(parseInt(m.slice(1), 16)))
+    return s
+  }
+  const widen = (s, backslash) => {
+    s = s.replace(/[\uff01-\uff5e]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/[\u3002\uff61]/g, '.')
+    return backslash ? s.replace(/\\/g, '/') : s
+  }
+  const unfold = (s) => widen(decodeTwice(s), true)
+
+  function tidyPath(p) {
+    let escapes = p.includes('\u0000') || LEFTOVER.test(p)
+    p = p.replace(/\/{2,}/g, '/')
+    while (p.includes('/./')) p = p.split('/./').join('/')
+    while (p.startsWith('./')) p = p.slice(2)
+    if (p.endsWith('/.')) p = p.slice(0, -1)
+    if (p.split('/').includes('..')) escapes = true
+    return [p, escapes]
+  }
+
+  function canonicalHost(h) {
+    h = widen(decodeTwice(h), false).toLowerCase().replace(/\.+$/, '')
+    if (h.startsWith('[')) {
+      const v6 = parseIPv6(h.slice(1).split(']')[0])
+      return v6 ? '[' + v6.map((g) => g.toString(16)).join(':') + ']' : null
+    }
+    if (!h || !HOST_LIKE.test(h)) return null
+    const v4 = parseIPv4(h)
+    if (v4 !== null) return [24n, 16n, 8n, 0n].map((s) => ((v4 >> s) & 255n).toString()).join('.')
+    return h
+  }
+
+  function urlRef(scheme, authority, tail, raw) {
+    const bad = { kind: 'url', value: 'invalid:' + raw, escapes: true }
+    authority = authority.slice(authority.lastIndexOf('@') + 1)
+    let host = authority, port = ''
+    if (host.startsWith('[')) {
+      const i = host.indexOf(']')
+      if (i >= 0 && host[i + 1] === ':') {
+        port = host.slice(i + 2)
+        host = host.slice(0, i + 1)
+      }
+    } else if (host.lastIndexOf(':') >= 0) {
+      const i = host.lastIndexOf(':')
+      port = host.slice(i + 1)
+      host = host.slice(0, i)
+    }
+    if (port !== '' && !/^[0-9]+$/.test(port)) return bad
+    if ((scheme === 'http' && port === '80') || (scheme === 'https' && port === '443')) port = ''
+    let h = canonicalHost(host)
+    if (h === null) return bad
+    if (port) h += ':' + port
+    tail = tail.split('#')[0]
+    const q = tail.indexOf('?')
+    const query = q >= 0 ? tail.slice(q + 1) : null
+    let [path, escapes] = tidyPath(unfold(q >= 0 ? tail.slice(0, q) : tail).replace(/\?/g, '%3F').replace(/#/g, '%23'))
+    if (!path.startsWith('/')) path = '/' + path
+    return { kind: 'url', value: scheme + '://' + h + path + (query !== null ? '?' + query : ''), escapes }
+  }
+
+  // The URL in one spelling, as a list (two when a backslash in the authority could
+  // be read either way), or null when raw is not a URL.
+  function canonicalURL(raw) {
+    raw = widen(trimSpace(raw), false)
+    const m = SCHEME_RE.exec(raw)
+    if (!m || m[1].length === 1) return null
+    const scheme = m[1].toLowerCase()
+    let rest = m[2]
+    if (scheme === 'file') {
+      rest = rest.replace(/^\/\//, '')
+      if (rest.toLowerCase().startsWith('localhost/')) rest = rest.slice('localhost'.length)
+      if (!rest.startsWith('/')) rest = '/' + rest
+      const [value, escapes] = tidyPath(unfold(rest))
+      return [{ kind: 'path', value, escapes }]
+    }
+    if (scheme === 'http' || scheme === 'https') rest = rest.replace(/^[/\\]+/, '')
+    else if (rest.startsWith('//')) rest = rest.slice(2)
+    else return null
+    const refs = [], seen = new Set()
+    for (const stops of [/[/?#\\]/, /[/?#]/]) {
+      let end = rest.search(stops)
+      if (end < 0) end = rest.length
+      if (seen.has(end)) continue
+      seen.add(end)
+      refs.push(urlRef(scheme, rest.slice(0, end), rest.slice(end), raw))
+    }
+    return refs
+  }
+
+  // The string literals of src where SQL takes a file or URL.
+  function sqlResourceLiterals(src) {
+    const out = []
+    for (const mysql of [false, true]) {
+      const toks = lexSQL(src, mysql), calls = []
+      toks.forEach((t, i) => {
+        const prev = toks[i - 1] || { kind: '', text: '' }
+        if (t.kind === 'p' && t.text === '(') calls.push(prev.kind === 'w' && prev.text !== 'in' && prev.text !== 'values' && !SQL_FILE_WORDS.has(prev.text))
+        else if (t.kind === 'p' && t.text === ')') calls.pop()
+        else if (t.kind === 's') {
+          const inCall = calls.length > 0 && calls[calls.length - 1] && prev.kind === 'p' && (prev.text === '(' || prev.text === ',')
+          if (inCall || (prev.kind === 'w' && SQL_FILE_WORDS.has(prev.text))) out.push(t.text)
+        }
+      })
+    }
+    return out
+  }
+
+  const allNumeric = (segs) => segs.every((s) => NUMERIC.test(s))
+
+  class RefScan {
+    constructor(tool, target) {
+      this.exec = SQL_TOOL.test(tool) || SHELL_TOOL.test(tool) || CODE_TOOL.test(tool)
+      this.shell = SHELL_TOOL.test(tool)
+      this.sql = SQL_TOOL.test(tool)
+      this.origin = ''
+      this.refs = []
+      const t = canonicalURL(target)
+      if (t && !this.exec && t.length === 1 && !t[0].escapes && t[0].value.startsWith('http')) {
+        const parts = t[0].value.split('/')
+        this.origin = parts[0] + '//' + parts[2]
+      }
+    }
+
+    add(field, t) {
+      t = { field: fieldName(field), kind: t.kind, value: t.value, escapes: !!t.escapes }
+      if (t.kind === 'path' && this.origin && t.value.startsWith('/') && !t.value.startsWith('//')) {
+        t.kind = 'url'
+        t.value = this.origin + t.value
+      }
+      this.refs.push(t)
+    }
+
+    value(key, s) {
+      const cls = keyClass(key)
+      if (cls === 'path') this.whole(key, s, false)
+      else if (cls === 'url') this.whole(key, s, true)
+      else if (cls === 'host') {
+        const v = trimSpace(s), refs = canonicalURL(v)
+        if (refs) refs.forEach((t) => this.add(key, t))
+        else {
+          const h = canonicalHost(v)
+          if (h !== null && !/[@ /]/.test(v)) this.add(key, { kind: 'host', value: h })
+        }
+      }
+      if (this.shell) return
+      if (this.sql) sqlResourceLiterals(s).forEach((lit) => this.text(key, lit, MODE_PROSE_EXEC))
+      else this.text(key, s, this.exec ? MODE_PROSE_EXEC : MODE_PROSE)
+    }
+
+    whole(key, s, urlKey) {
+      const v = trimSpace(s)
+      // A sentence is left to text, unless it starts like a path ("/data/My Files/x").
+      if (!v || (SPACE_RE.test(v) && !v.startsWith('/') && !v.startsWith('~') && !v.startsWith('../'))) return
+      const refs = canonicalURL(v)
+      if (refs) return refs.forEach((t) => this.add(key, t))
+      const u = unfold(v)
+      if (u.startsWith('//') || (urlKey && DOTTED_TLD.test(u.split('/')[0].toLowerCase()))) {
+        const r = canonicalURL('https://' + v.replace(/^[/\\]+/, ''))
+        if (r) r.forEach((t) => this.add(key, { ...t, value: t.value.startsWith('https:') ? t.value.slice(6) : t.value }))
+        return
+      }
+      this.path(key, u, MODE_WORD, true)
+    }
+
+    text(key, s, mode) {
+      s = widen(s, false)
+      for (const m of [...s.matchAll(URL_IN_TEXT)].slice(0, 64)) {
+        const refs = canonicalURL(m[0].replace(URL_TRAIL, ''))
+        if (refs) {
+          refs.forEach((t) => this.add(key, t))
+          s = s.slice(0, m.index) + ' '.repeat(m[0].length) + s.slice(m.index + m[0].length)
+        }
+      }
+      for (let tok of s.split(TOKEN_SEP)) {
+        tok = tok.replace(TRAILING, '')
+        if (tok) this.path(key, unfold(tok), mode, false)
+      }
+    }
+
+    path(key, t, mode, strict) {
+      if (!/[/~]/.test(t) && t !== '..') return
+      const [value, escapes] = tidyPath(t)
+      const segs = value.split('/').filter((s) => s !== '' && s !== '~')
+      const home = t === '~' || t.startsWith('~/')
+      const absolute = t.startsWith('/') || DRIVE.test(t) || home || (t.startsWith('~') && t.includes('/'))
+      if (escapes) {
+        // always a reference
+      } else if (absolute && (strict || mode === MODE_WORD)) {
+        // a path
+      } else if (absolute) {
+        if (segs.length < 2 || allNumeric(segs)) return // "/help", "/"
+      } else if (strict && !this.exec) {
+        // a relative path in an argument named like one
+      } else if (mode !== MODE_PROSE) return // relative to the working directory
+      else {
+        if (segs.length < 2 || allNumeric(segs) || !LETTER.test(value) || (segs.length === 2 && MIME_TYPES.has(segs[0].toLowerCase()))) return
+        if (segs.length === 2 && !EXTENSION.test(segs[1])) return // and/or, TCP/IP
+      }
+      this.add(key, { kind: 'path', value, escapes })
+    }
+
+    word(field, w) {
+      if (!w) return
+      if (SPACE_RE.test(w) && !w.startsWith('/') && !w.startsWith('~/') && !w.startsWith('../')) return
+      const refs = canonicalURL(w)
+      if (refs) return refs.forEach((t) => this.add(field, t))
+      if (w.startsWith('/') && w.includes(':/')) return w.split(':').forEach((part) => this.path(field, part, MODE_WORD, false))
+      let m = USER_HOST.exec(w)
+      if (m) return this.hostWord(field, m[1])
+      m = SCP_LIKE.exec(w)
+      if (m && m[2] && (DOTTED_TLD.test(m[1].toLowerCase()) || m[1].startsWith('['))) return this.hostWord(field, m[1])
+      this.path(field, w, MODE_WORD, false)
+    }
+
+    hostWord(field, h) {
+      const c = canonicalHost(h)
+      this.add(field, c !== null ? { kind: 'host', value: c } : { kind: 'host', value: 'invalid:' + h, escapes: true })
+    }
+
+    result() {
+      const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
+      this.refs.sort((a, b) => cmp(a.field, b.field) || cmp(a.kind, b.kind) || cmp(a.value, b.value) || (a.escapes === b.escapes ? 0 : a.escapes ? 1 : -1))
+      const same = (a, b) => a.field === b.field && a.kind === b.kind && a.value === b.value && a.escapes === b.escapes
+      let out = this.refs.filter((t, i) => i === 0 || !same(t, this.refs[i - 1]))
+      if (out.length > MAX_REFS) out = [...out.slice(0, MAX_REFS), { field: 'arguments', kind: 'path', value: 'too_many_references', escapes: true }]
+      return out
+    }
+  }
+
+  // Mirrors denied_argument_fields in policies/aegis.rego.
+  function deniedArguments(refs, allowed) {
+    if (allowed.includes('*')) return []
+    const out = []
+    for (const r of refs) {
+      const reason = 'argument_target_not_allowed:' + r.field
+      if (!argumentAllowed(r, allowed) && !out.includes(reason)) out.push(reason)
+    }
+    return out
+  }
+  function argumentAllowed(r, allowed) {
+    if (r.escapes) return false
+    let forms
+    if (r.kind === 'host') {
+      if (allowed.includes(r.value)) return true
+      forms = ['https://' + r.value + '/', 'http://' + r.value + '/']
+    } else if (r.value.startsWith('//')) forms = ['https:' + r.value, 'http:' + r.value]
+    else forms = [r.value]
+    const last = forms[forms.length - 1]
+    if (!last.endsWith('/')) forms.push(last + '/') // cd /srv/app under "/srv/app/"
+    return forms.some((f) => allowed.some((p) => underPrefix(f, p)))
+  }
+
   function analyze(tool, target, payload) {
     const name = String(tool || '').toLowerCase()
-    const [texts, hosts] = extractTexts(target, payload)
-    const found = { sql_write: false, shell_forbidden: false, protected_target: false }
-    const sh = new ShellScan()
-    for (const t of texts) {
+    const [texts, fields, hosts] = extractTexts(target, payload)
+    const found = { sql_write: false, shell_forbidden: false, protected_target: false, argument_targets: [] }
+    const refs = new RefScan(name, target)
+    const sh = new ShellScan(refs)
+    texts.forEach((t, i) => {
+      // fields[i] is '' for the target and the prompt context, which are not arguments.
+      const rebuilt = fields[i].startsWith(JOINED), field = rebuilt ? fields[i].slice(1) : fields[i]
+      sh.field = field
+      if (field && !rebuilt) refs.value(field, t)
       if (SQL_TOOL.test(name) && sqlTextWrites(t, 0)) found.sql_write = true
       if (SHELL_TOOL.test(name)) sh.script(t, 0)
       if (CODE_TOOL.test(name)) sh.code(t, 0)
-    }
+    })
     found.shell_forbidden = sh.forbidden
+    found.argument_targets = refs.result()
     found.protected_target = protectedTarget(target, texts, sh.words, hosts)
     return found
   }
@@ -1135,6 +1508,7 @@
     let targetOK = !dangerous
     if (targetOK && !targets.includes('*')) targetOK = targets.some((p) => underPrefix(target, p))
     if (!targetOK) reasons.push('target_not_allowed')
+    reasons.push(...deniedArguments(found.argument_targets, targets))
     const commands = canonicalCommands(payload)
     const tool = String(input.tool || '').toLowerCase()
     if (SQL_TOOL.test(tool) && !scopes.includes('sql:write') && (found.sql_write || matchesAny(SQL_WRITES, commands))) reasons.push('forbidden_sql_mutation')

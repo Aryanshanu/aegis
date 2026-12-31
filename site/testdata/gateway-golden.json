@@ -1,4 +1,21 @@
 {
+ "argument-path": [
+  {
+   "ipi_findings": null,
+   "output_quarantined": null,
+   "output_redactions": null,
+   "reasons": [
+    "argument_target_not_allowed:path"
+   ],
+   "redactions": [],
+   "risk_level": "low",
+   "sanitized_arguments": {
+    "path": "../../finance/payroll-2026.xlsx"
+   },
+   "status_code": 403,
+   "verdict": "DENY_POLICY"
+  }
+ ],
  "base64": [
   {
    "ipi_findings": [

@@ -24,8 +24,24 @@ for (const c of fixture.cases) {
     assert.equal(d.allow, c.want.allow)
     assert.equal(d.requires_council, c.want.requires_council)
     assert.deepEqual([...d.reasons].sort(), c.want.reasons)
-    const none = { sql_write: false, shell_forbidden: false, protected_target: false }
+    const none = { sql_write: false, shell_forbidden: false, protected_target: false, argument_targets: [] }
     assert.deepEqual(E.analyze(c.input.tool, c.input.target, c.input.payload_text), c.input.analysis ?? none)
+  })
+}
+
+// Paths, URLs and hosts in the arguments: the same corpus as internal/policy/references_test.go.
+const argCases = JSON.parse(fs.readFileSync(path.join(__dirname, '../internal/policy/testdata/argument_targets.json'), 'utf8'))
+const argDenied = { honest: 0, escape: 0, gap: 0 }, argTotal = { honest: 0, escape: 0, gap: 0 }
+for (const c of argCases) {
+  check(`arguments: ${c.kind} ${c.tool} ${JSON.stringify(c.arguments)}`, () => {
+    const s = E.sanitize({ tool: c.tool, target: c.target, arguments: c.arguments })
+    const agent = { agent_id: 'a', allowed_tools: ['*'], allowed_targets: c.allowed_targets, scopes: [], max_risk: 'critical' }
+    const d = E.evaluatePolicy({ revoked: false, tool: c.tool, target: c.target, payload_text: s.payload_text, risk_level: 'low', agent })
+    argTotal[c.kind]++
+    if (!d.allow) argDenied[c.kind]++
+    if (c.kind === 'honest') assert.equal(d.allow, !c.known_false_denial, d.reasons.join(','))
+    if (c.kind === 'escape') assert.equal(d.allow, false)
+    if (c.kind === 'gap') assert.equal(d.allow, true, d.reasons.join(','))
   })
 }
 
@@ -77,7 +93,8 @@ for (const s of scenarios) {
     failures++
     console.error('FAIL ledger tamper detection', v)
   }
-  const total = fixture.cases.length + model.length + scenarios.length + 1
-  console.log(failures ? `${failures} of ${total} checks failed` : `ok: ${total} checks (${fixture.cases.length} policy, ${scenarios.length} gateway scenarios, ${model.length} model, ledger)`)
+  const total = fixture.cases.length + argCases.length + model.length + scenarios.length + 1
+  const rates = Object.keys(argTotal).map((k) => `${k} denied ${argDenied[k]}/${argTotal[k]}`).join(', ')
+  console.log(failures ? `${failures} of ${total} checks failed` : `ok: ${total} checks (${fixture.cases.length} policy, ${argCases.length} argument targets: ${rates}; ${scenarios.length} gateway scenarios, ${model.length} model, ledger)`)
   process.exit(failures ? 1 : 0)
 })()

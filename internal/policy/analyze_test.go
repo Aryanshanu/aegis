@@ -3,6 +3,7 @@ package policy
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -138,7 +139,11 @@ func TestToolKinds(t *testing.T) {
 // the parsers compute, or the two engines would be tested on different facts.
 func TestFixtureAnalysisMatchesParser(t *testing.T) {
 	for _, c := range parityCases(t) {
-		if got := Analyze(c.Input.Tool, c.Input.Target, c.Input.PayloadText); got != c.Input.Analysis {
+		got, want := Analyze(c.Input.Tool, c.Input.Target, c.Input.PayloadText), c.Input.Analysis
+		if len(want.ArgumentTargets) == 0 {
+			want.ArgumentTargets = []ArgumentTarget{}
+		}
+		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: fixture analysis %+v, parser says %+v", c.Name, c.Input.Analysis, got)
 		}
 	}

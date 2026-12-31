@@ -49,13 +49,13 @@ HR agent ──▶ read_doc finance/../finance/board-pack.pdf    KILL_SWITCH  re
 
 <a href="https://aryanshanu.github.io/aegis/"><img src="docs/assets/console.png" alt="The Aegis console: an HR agent probing finance data is isolated on its third attempt" width="100%"></a>
 
-The [project site](https://aryanshanu.github.io/aegis/) runs Aegis's rules in your browser. It has sixteen attacks you can launch with one click, or you can write your own request. You see each of the nine checks pass or fail, what the tool actually received, and a SHA-256 audit chain you can tamper with to watch verification catch it. The browser engine is a port of the Go gateway, and CI checks that it gives the same verdict on every scenario.
+The [project site](https://aryanshanu.github.io/aegis/) runs Aegis's rules in your browser. It has seventeen scenarios you can launch with one click, or you can write your own request. You see each of the nine checks pass or fail, what the tool actually received, and a SHA-256 audit chain you can tamper with to watch verification catch it. The browser engine is a port of the Go gateway, and CI checks that it gives the same verdict on every scenario.
 
 ## What it stops
 
 | Threat | What Aegis does |
 | --- | --- |
-| **Scope creep** | Denies tools and targets outside the agent's token, including traversal tricks like `finance/../hr` and NUL bytes. OPA policy with an embedded Go twin, kept in lockstep by a shared test fixture. |
+| **Scope creep** | Denies tools and targets outside the agent's token, including traversal tricks like `finance/../hr` and NUL bytes, and paths, URLs and hosts named inside the arguments. OPA policy with an embedded Go twin, kept in lockstep by a shared test fixture. |
 | **Prompt injection, both directions** | Blocks instruction overrides in the request, and **withholds tool output that carries them**, so a poisoned web page never reaches the model. Sees through look-alike letters, leetspeak, zero-width characters, base64 and Unicode-tag smuggling. |
 | **Data leaks** | Masks cloud keys, tokens, passwords, connection strings, cards (Luhn-checked), IBANs, SSNs and emails before they leave your boundary or enter the model's context. |
 | **Agents promoting themselves** | An agent can raise its own risk label but never lower it, and can't choose where traffic is forwarded. Redirects are never followed. |
@@ -163,7 +163,7 @@ flowchart LR
 | 2. Scrub | `internal/sanitizer` | Masks secrets and PII, strips invisible characters, classifies risk |
 | 3. Identify | `internal/auth`, `internal/killswitch` | HS256 JWT (issuer and expiry required, 24 h cap); isolated agents and revoked tokens stop here |
 | 4. Screen | `internal/sanitizer` | Normalises evasions, then matches injection patterns, including decoded base64 |
-| 5. Policy | `internal/policy`, `policies/aegis.rego` | Tool, target and risk ceiling against the token; denials are counted |
+| 5. Policy | `internal/policy`, `policies/aegis.rego` | Tool, target, argument paths and URLs, and risk ceiling against the token; denials are counted |
 | 6. Behaviour | `internal/anomaly` | Velocity, loops, token budget, read-to-destroy drift, per agent, shared through Redis |
 | 7. Council | `internal/council` | Diverse models plus a local skeptic; single veto, fail closed |
 | 8. Execute | `internal/gateway` | Forwards only the scrubbed request to an allow-listed upstream |
@@ -189,12 +189,15 @@ Each of these was allowed before and now has a test:
 | `c''url`, `a=cu; $a...`, `find / -delete`, Python `rmtree`, including through tools named `exec` or `run_python` | denied |
 | `UPDATE "quoted name"` or `CALL proc()` by a read-only agent, including through `db_query` | denied |
 | `/etc//passwd`, or the metadata address written in decimal, hex, octal or IPv6 | denied |
+| `read_doc hr/handbook` with `{"path": "../finance/payroll.xlsx"}`, a `url` argument on another host, `cd /etc && cat passwd` | denied |
 
 A scope that ends in `/`, `.` or `:` covers everything under it; any other scope covers that exact target and its `/` and `?` children. 
 
 > **Set `allowed_targets` when you onboard an agent.** It is deny by default: an agent with no listed target can call nothing. Use `["*"]` to allow any target except the protected system paths. Upgrading from 1.1.0 or earlier, where an empty list allowed anything? Add targets to your token requests first.
 
-Shell, code and SQL calls are parsed, not only pattern matched, but these are still denylists. Only the declared `target` is checked against `allowed_targets`, not paths inside the arguments. [BENCHMARKS.md](BENCHMARKS.md) lists what still gets through. Use a read-only database account and a sandbox as well.
+Paths, URLs and hosts inside the arguments are checked against `allowed_targets` as the target is (`argument_target_not_allowed:<field>`). A relative path is read from the namespace root (`finance/x.xlsx` is in `finance/`, not under the target), except in shell, code and SQL tools, where it is relative to the working directory and only `..`, `cd`, absolute paths, URLs and hosts count. List the directories and hosts those agents use, such as `"/srv/app/"`. In our own test set of 136 calls, 1 of 67 honest calls is denied by mistake and 69 of 69 escapes are denied; bare file names, globs, paths built at run time and redirects are not caught.
+
+Shell, code and SQL calls are parsed, not only pattern matched, but these are still denylists. [BENCHMARKS.md](BENCHMARKS.md) lists what still gets through. Use a read-only database account and a sandbox as well.
 
 ## One of three layers of agent security
 

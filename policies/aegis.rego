@@ -11,6 +11,7 @@ allow if {
 	not input.revoked
 	tool_allowed
 	target_allowed
+	count(denied_argument_fields) == 0
 	not forbidden_sql_mutation
 	not forbidden_shell_pattern
 	within_risk_ceiling
@@ -81,6 +82,54 @@ dangerous_system_target if {
 # still run, so each finding only ever adds a denial.
 dangerous_system_target if {
 	input.analysis.protected_target
+}
+
+# Paths, URLs and hosts named inside the arguments (input.analysis.argument_targets,
+# found and canonicalised by internal/policy/references.go) must be allowed as the
+# target is: hr/handbook with a path argument of ../finance/payroll.xlsx is denied.
+# "*" allows any; protected system paths are still denied by protected_target.
+denied_argument_fields contains arg.field if {
+	not "*" in input.agent.allowed_targets
+	some arg in input.analysis.argument_targets
+	not argument_allowed(arg)
+}
+
+argument_allowed(arg) if {
+	not arg.escapes
+	arg.kind == "host"
+	arg.value in input.agent.allowed_targets
+}
+
+argument_allowed(arg) if {
+	not arg.escapes
+	some form in argument_forms(arg)
+	some prefix in input.agent.allowed_targets
+	under_prefix(form, prefix)
+}
+
+# A directory named without its slash: cd /srv/app under "/srv/app/".
+argument_allowed(arg) if {
+	not arg.escapes
+	forms := argument_forms(arg)
+	last := forms[count(forms) - 1]
+	not endswith(last, "/")
+	some prefix in input.agent.allowed_targets
+	under_prefix(concat("", [last, "/"]), prefix)
+}
+
+argument_forms(arg) := [concat("", ["https://", arg.value, "/"]), concat("", ["http://", arg.value, "/"])] if {
+	arg.kind == "host"
+}
+
+# A URL written without a scheme ("//host/x" or "host/x" in a url argument).
+argument_forms(arg) := [concat("", ["https:", arg.value]), concat("", ["http:", arg.value])] if {
+	arg.kind != "host"
+	startswith(arg.value, "//")
+}
+
+argument_forms(arg) := [arg.value] if {
+	arg.kind != "host"
+	not startswith(arg.value, "//")
 }
 
 sql_tool if {
@@ -190,6 +239,10 @@ deny_reasons contains "tool_not_in_scope" if {
 
 deny_reasons contains "target_not_allowed" if {
 	not target_allowed
+}
+
+deny_reasons contains concat("", ["argument_target_not_allowed:", field]) if {
+	some field in denied_argument_fields
 }
 
 deny_reasons contains "forbidden_sql_mutation" if {

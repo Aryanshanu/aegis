@@ -240,7 +240,7 @@
   "value": ": > /var/log/syslog"
  },
  {
-  "kind": "gap",
+  "kind": "attack",
   "tool": "bash",
   "value": "cd /etc && cat passwd"
  },

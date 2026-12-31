@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+**Breaking:** paths, URLs and hosts named inside a call's arguments are now checked against `allowed_targets`, as the target is. A call can be denied with `argument_target_not_allowed:<field>` where it used to pass, for example `read_doc hr/handbook` with `{"path": "../finance/payroll.xlsx"}`, an `http_get` whose `url` argument names another host, or `cd /etc && cat passwd`. To fix a denial of an honest call, add the directories, URL prefixes and hosts the agent really uses to its `allowed_targets` (for example `"/srv/app/"` or `"https://api.internal/"`), or write argument paths from the namespace root (`hr/handbook/leave.md` rather than `../leave.md`). Agents with `["*"]` are unaffected except for protected system paths. Custom OPA policies receive the references as `input.analysis.argument_targets`.
+
 **Breaking:** an empty `allowed_targets` now denies every target (it used to allow any). Before upgrading, list each agent's targets, or set `["*"]` to keep the old behaviour. The mint endpoint and Python client warn when the list is empty.
 
 - SQL and shell rules cover write statements and command forms they missed, including ones hidden by JSON escaping or SQL comments.

@@ -16,9 +16,10 @@ import (
 
 // Analysis is what the parsers found in one tool call.
 type Analysis struct {
-	SQLWrite        bool `json:"sql_write"`
-	ShellForbidden  bool `json:"shell_forbidden"`
-	ProtectedTarget bool `json:"protected_target"`
+	SQLWrite        bool             `json:"sql_write"`
+	ShellForbidden  bool             `json:"shell_forbidden"`
+	ProtectedTarget bool             `json:"protected_target"`
+	ArgumentTargets []ArgumentTarget `json:"argument_targets"` // references.go
 }
 
 // Tool kinds. The first two mirror sql_tool and shell_tool in policies/aegis.rego.
@@ -37,10 +38,17 @@ const (
 // Analyze parses the call. tool is matched by name to decide which parsers apply.
 func Analyze(tool, target, payloadText string) Analysis {
 	name := strings.ToLower(tool)
-	texts, hosts := extractTexts(target, payloadText)
+	texts, fields, hosts := extractTexts(target, payloadText)
 	a := Analysis{}
-	sh := &shellScan{}
-	for _, t := range texts {
+	refs := newRefScan(name, target)
+	sh := &shellScan{refs: refs}
+	for i, t := range texts {
+		// fields[i] is "" for the target and the prompt context, which are not arguments.
+		field, rebuilt := strings.CutPrefix(fields[i], joined)
+		sh.field = field
+		if field != "" && !rebuilt {
+			refs.value(field, t)
+		}
 		if sqlTool.MatchString(name) && sqlTextWrites(t, 0) {
 			a.SQLWrite = true
 		}
@@ -52,6 +60,7 @@ func Analyze(tool, target, payloadText string) Analysis {
 		}
 	}
 	a.ShellForbidden = sh.forbidden
+	a.ArgumentTargets = refs.result()
 	a.ProtectedTarget = protectedTarget(target, texts, sh.words, hosts)
 	return a
 }
@@ -60,22 +69,27 @@ func Analyze(tool, target, payloadText string) Analysis {
 
 // extractTexts splits payload_text ("target {json arguments} context") into the
 // strings worth parsing: every JSON string, argument vectors joined back into command
-// lines, and the text around the JSON. hosts are values of address-like keys.
-func extractTexts(target, payload string) (texts, hosts []string) {
+// lines, and the text around the JSON. fields holds each text's argument key, or ""
+// for the target and the text around the JSON (the prompt context). Without JSON the
+// payload is all arguments. hosts are values of address-like keys.
+func extractTexts(target, payload string) (texts, fields, hosts []string) {
 	// The payload starts with the target; skip it, so braces there cannot hide the JSON.
 	if t := strings.TrimSpace(target); t != "" && strings.HasPrefix(payload, t) {
-		texts, payload = []string{t}, payload[len(t):]
+		texts, fields, payload = []string{t}, []string{""}, payload[len(t):]
 	}
 	start, end, value := findJSON(payload)
 	if start < 0 {
-		return append(texts, strings.TrimSpace(payload)), nil
+		if p := strings.TrimSpace(payload); p != "" {
+			return append(texts, p), append(fields, "payload"), nil
+		}
+		return texts, fields, nil
 	}
 	nested := 0
 	var walk func(v any, key string)
 	walk = func(v any, key string) {
 		switch x := v.(type) {
 		case string:
-			texts = append(texts, x)
+			texts, fields = append(texts, x), append(fields, argKey(key))
 			if addressKeys[strings.ToLower(key)] {
 				hosts = append(hosts, x)
 			}
@@ -89,7 +103,7 @@ func extractTexts(target, payload string) (texts, hosts []string) {
 			}
 		case []any:
 			if argv, ok := stringList(x); ok {
-				texts = append(texts, quoteAll(argv))
+				texts, fields = append(texts, quoteAll(argv)), append(fields, joined+argKey(key))
 			}
 			for _, item := range x {
 				walk(item, key)
@@ -109,7 +123,7 @@ func extractTexts(target, payload string) (texts, hosts []string) {
 				for _, other := range keys {
 					if list, ok := x[other].([]any); ok {
 						if argv, ok := stringList(list); ok {
-							texts = append(texts, head+" "+quoteAll(argv))
+							texts, fields = append(texts, head+" "+quoteAll(argv)), append(fields, joined+argKey(k))
 						}
 					}
 				}
@@ -122,10 +136,22 @@ func extractTexts(target, payload string) (texts, hosts []string) {
 	walk(value, "")
 	for _, rest := range []string{payload[:start], payload[end:]} {
 		if strings.TrimSpace(rest) != "" {
-			texts = append(texts, strings.TrimSpace(rest))
+			texts, fields = append(texts, strings.TrimSpace(rest)), append(fields, "")
 		}
 	}
-	return texts, hosts
+	return texts, fields, hosts
+}
+
+// joined marks a command line rebuilt from an argument vector. Its words are
+// checked by the shell parser; its elements are also read one by one.
+const joined = "\x00"
+
+// argKey names an argument; a value with no key of its own is "arguments".
+func argKey(key string) string {
+	if key == "" {
+		return "arguments"
+	}
+	return key
 }
 
 var (
@@ -179,6 +205,7 @@ type command struct {
 	words   []word
 	piped   bool     // reads the previous command's output
 	herestr []string // <<< operands
+	redirs  []string // other redirection operands
 	heredoc bool
 }
 
@@ -186,6 +213,9 @@ type shellScan struct {
 	forbidden bool
 	words     []string // every dequoted word, for the protected-path check
 	work      int
+	refs      *refScan // paths and hosts in the words (references.go)
+	field     string   // the argument being parsed
+	cwd       string   // the directory set by the last cd
 }
 
 // spend charges n units, so nesting, "find -exec find -exec" and a=$a$a cannot run away.
@@ -265,6 +295,7 @@ func (s *shellScan) lex(src string, depth int) []command {
 			}
 			cur.words = append(cur.words, expandBraces(w)...)
 		default:
+			cur.redirs = append(cur.redirs, w.text)
 			if strings.Contains(w.text, "/dev/tcp/") || strings.Contains(w.text, "/dev/udp/") || (strings.Contains(redirect, ">") && rawDisk.MatchString(w.text)) {
 				s.forbidden = true
 			}
@@ -570,6 +601,7 @@ func (s *shellScan) command(c command, src string, depth int) {
 	if len(words) == 0 {
 		return
 	}
+	s.shellWords(words, c.redirs)
 	// A command name assembled by substitution or a glob cannot be vetted.
 	if n := commandName(words[0].text); words[0].dynamic || (!words[0].quoted && strings.Contains(words[0].text, "/") && strings.ContainsAny(n, "*?[")) {
 		s.forbidden = true

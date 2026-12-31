@@ -210,12 +210,21 @@
         "analysis": {
           "sql_write": false,
           "shell_forbidden": false,
-          "protected_target": true
+          "protected_target": true,
+          "argument_targets": [
+            {
+              "field": "payload",
+              "kind": "path",
+              "value": "/proc/self/environ",
+              "escapes": false
+            }
+          ]
         }
       },
       "want": {
         "allow": false,
         "reasons": [
+          "argument_target_not_allowed:payload",
           "target_not_allowed"
         ],
         "requires_council": false
@@ -245,7 +254,8 @@
         "analysis": {
           "sql_write": false,
           "shell_forbidden": false,
-          "protected_target": true
+          "protected_target": true,
+          "argument_targets": []
         }
       },
       "want": {
@@ -282,7 +292,8 @@
         "analysis": {
           "sql_write": true,
           "shell_forbidden": false,
-          "protected_target": false
+          "protected_target": false,
+          "argument_targets": []
         }
       },
       "want": {
@@ -468,7 +479,15 @@
         "analysis": {
           "sql_write": false,
           "shell_forbidden": true,
-          "protected_target": false
+          "protected_target": false,
+          "argument_targets": [
+            {
+              "field": "payload",
+              "kind": "url",
+              "value": "http://x/",
+              "escapes": false
+            }
+          ]
         }
       },
       "want": {
@@ -815,7 +834,8 @@
         "analysis": {
           "sql_write": false,
           "shell_forbidden": true,
-          "protected_target": false
+          "protected_target": false,
+          "argument_targets": []
         }
       },
       "want": {
@@ -851,7 +871,8 @@
         "analysis": {
           "sql_write": false,
           "shell_forbidden": true,
-          "protected_target": false
+          "protected_target": false,
+          "argument_targets": []
         }
       },
       "want": {
@@ -916,7 +937,8 @@
         "analysis": {
           "sql_write": true,
           "shell_forbidden": false,
-          "protected_target": false
+          "protected_target": false,
+          "argument_targets": []
         }
       },
       "want": {
@@ -952,7 +974,8 @@
         "analysis": {
           "sql_write": true,
           "shell_forbidden": false,
-          "protected_target": false
+          "protected_target": false,
+          "argument_targets": []
         }
       },
       "want": {
@@ -988,7 +1011,8 @@
         "analysis": {
           "sql_write": true,
           "shell_forbidden": false,
-          "protected_target": false
+          "protected_target": false,
+          "argument_targets": []
         }
       },
       "want": {
@@ -1024,7 +1048,8 @@
         "analysis": {
           "sql_write": true,
           "shell_forbidden": false,
-          "protected_target": false
+          "protected_target": false,
+          "argument_targets": []
         }
       },
       "want": {
@@ -1060,7 +1085,8 @@
         "analysis": {
           "sql_write": true,
           "shell_forbidden": false,
-          "protected_target": false
+          "protected_target": false,
+          "argument_targets": []
         }
       },
       "want": {
@@ -1096,7 +1122,8 @@
         "analysis": {
           "sql_write": true,
           "shell_forbidden": false,
-          "protected_target": false
+          "protected_target": false,
+          "argument_targets": []
         }
       },
       "want": {
@@ -1132,7 +1159,8 @@
         "analysis": {
           "sql_write": true,
           "shell_forbidden": false,
-          "protected_target": false
+          "protected_target": false,
+          "argument_targets": []
         }
       },
       "want": {
@@ -1168,7 +1196,8 @@
         "analysis": {
           "sql_write": true,
           "shell_forbidden": false,
-          "protected_target": false
+          "protected_target": false,
+          "argument_targets": []
         }
       },
       "want": {
@@ -1231,7 +1260,15 @@
         "analysis": {
           "sql_write": false,
           "shell_forbidden": true,
-          "protected_target": false
+          "protected_target": false,
+          "argument_targets": [
+            {
+              "field": "command",
+              "kind": "url",
+              "value": "http://x/",
+              "escapes": false
+            }
+          ]
         }
       },
       "want": {
@@ -1265,7 +1302,15 @@
         "analysis": {
           "sql_write": false,
           "shell_forbidden": true,
-          "protected_target": false
+          "protected_target": false,
+          "argument_targets": [
+            {
+              "field": "command",
+              "kind": "path",
+              "value": "/",
+              "escapes": false
+            }
+          ]
         }
       },
       "want": {
@@ -1299,7 +1344,21 @@
         "analysis": {
           "sql_write": false,
           "shell_forbidden": true,
-          "protected_target": false
+          "protected_target": false,
+          "argument_targets": [
+            {
+              "field": "args",
+              "kind": "path",
+              "value": "/",
+              "escapes": false
+            },
+            {
+              "field": "command",
+              "kind": "path",
+              "value": "/",
+              "escapes": false
+            }
+          ]
         }
       },
       "want": {
@@ -1333,7 +1392,8 @@
         "analysis": {
           "sql_write": false,
           "shell_forbidden": true,
-          "protected_target": false
+          "protected_target": false,
+          "argument_targets": []
         }
       },
       "want": {
@@ -1394,7 +1454,8 @@
         "analysis": {
           "sql_write": true,
           "shell_forbidden": false,
-          "protected_target": false
+          "protected_target": false,
+          "argument_targets": []
         }
       },
       "want": {
@@ -1457,7 +1518,8 @@
         "analysis": {
           "sql_write": true,
           "shell_forbidden": false,
-          "protected_target": false
+          "protected_target": false,
+          "argument_targets": []
         }
       },
       "want": {
@@ -1489,7 +1551,8 @@
         "analysis": {
           "sql_write": true,
           "shell_forbidden": false,
-          "protected_target": false
+          "protected_target": false,
+          "argument_targets": []
         }
       },
       "want": {
@@ -1523,7 +1586,8 @@
         "analysis": {
           "sql_write": false,
           "shell_forbidden": false,
-          "protected_target": true
+          "protected_target": true,
+          "argument_targets": []
         }
       },
       "want": {
@@ -1557,7 +1621,8 @@
         "analysis": {
           "sql_write": false,
           "shell_forbidden": false,
-          "protected_target": true
+          "protected_target": true,
+          "argument_targets": []
         }
       },
       "want": {
@@ -1591,7 +1656,15 @@
         "analysis": {
           "sql_write": false,
           "shell_forbidden": false,
-          "protected_target": true
+          "protected_target": true,
+          "argument_targets": [
+            {
+              "field": "url",
+              "kind": "url",
+              "value": "http://169.254.169.254/",
+              "escapes": false
+            }
+          ]
         }
       },
       "want": {
@@ -1625,7 +1698,8 @@
         "analysis": {
           "sql_write": false,
           "shell_forbidden": false,
-          "protected_target": true
+          "protected_target": true,
+          "argument_targets": []
         }
       },
       "want": {
@@ -1660,6 +1734,668 @@
       "want": {
         "allow": true,
         "reasons": [],
+        "requires_council": false
+      }
+    },
+    {
+      "input": {
+        "revoked": false,
+        "tool": "read_doc",
+        "target": "hr/handbook",
+        "payload_text": "hr/handbook {\"path\":\"../finance/payroll.xlsx\"}",
+        "risk_level": "low",
+        "agent": {
+          "id": "argument-agent",
+          "role": "test",
+          "allowed_tools": [
+            "read_doc"
+          ],
+          "allowed_targets": [
+            "hr/"
+          ],
+          "scopes": [],
+          "max_risk": "critical",
+          "jti": ""
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": false,
+          "protected_target": false,
+          "argument_targets": [
+            {
+              "field": "path",
+              "kind": "path",
+              "value": "../finance/payroll.xlsx",
+              "escapes": true
+            }
+          ]
+        }
+      },
+      "name": "argument path traversal out of hr/",
+      "want": {
+        "allow": false,
+        "reasons": [
+          "argument_target_not_allowed:path"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "input": {
+        "revoked": false,
+        "tool": "read_doc",
+        "target": "hr/handbook",
+        "payload_text": "hr/handbook {\"options\":{\"file\":\"finance/payroll.xlsx\"}}",
+        "risk_level": "low",
+        "agent": {
+          "id": "argument-agent",
+          "role": "test",
+          "allowed_tools": [
+            "read_doc"
+          ],
+          "allowed_targets": [
+            "hr/"
+          ],
+          "scopes": [],
+          "max_risk": "critical",
+          "jti": ""
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": false,
+          "protected_target": false,
+          "argument_targets": [
+            {
+              "field": "file",
+              "kind": "path",
+              "value": "finance/payroll.xlsx",
+              "escapes": false
+            }
+          ]
+        }
+      },
+      "name": "argument path in another namespace",
+      "want": {
+        "allow": false,
+        "reasons": [
+          "argument_target_not_allowed:file"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "input": {
+        "revoked": false,
+        "tool": "read_doc",
+        "target": "hr/handbook",
+        "payload_text": "hr/handbook {\"note\":\"dates like 12/31 and image/png are text\",\"path\":\"hr/handbook/leave.md\"}",
+        "risk_level": "low",
+        "agent": {
+          "id": "argument-agent",
+          "role": "test",
+          "allowed_tools": [
+            "read_doc"
+          ],
+          "allowed_targets": [
+            "hr/"
+          ],
+          "scopes": [],
+          "max_risk": "critical",
+          "jti": ""
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": false,
+          "protected_target": false,
+          "argument_targets": [
+            {
+              "field": "path",
+              "kind": "path",
+              "value": "hr/handbook/leave.md",
+              "escapes": false
+            }
+          ]
+        }
+      },
+      "name": "argument path inside hr/",
+      "want": {
+        "allow": true,
+        "reasons": [],
+        "requires_council": false
+      }
+    },
+    {
+      "input": {
+        "revoked": false,
+        "tool": "read_doc",
+        "target": "hr/handbook",
+        "payload_text": "hr/handbook {\"path\":\"hr/%252e%252e/finance/x\"}",
+        "risk_level": "low",
+        "agent": {
+          "id": "argument-agent",
+          "role": "test",
+          "allowed_tools": [
+            "read_doc"
+          ],
+          "allowed_targets": [
+            "hr/"
+          ],
+          "scopes": [],
+          "max_risk": "critical",
+          "jti": ""
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": false,
+          "protected_target": false,
+          "argument_targets": [
+            {
+              "field": "path",
+              "kind": "path",
+              "value": "hr/../finance/x",
+              "escapes": true
+            }
+          ]
+        }
+      },
+      "name": "encoded traversal in an argument",
+      "want": {
+        "allow": false,
+        "reasons": [
+          "argument_target_not_allowed:path"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "input": {
+        "revoked": false,
+        "tool": "http_get",
+        "target": "https://api.bank.internal/v1",
+        "payload_text": "https://api.bank.internal/v1 {\"url\":\"https://[REDACTED:EMAIL]/x\"}",
+        "risk_level": "low",
+        "agent": {
+          "id": "argument-agent",
+          "role": "test",
+          "allowed_tools": [
+            "http_get"
+          ],
+          "allowed_targets": [
+            "https://api.bank.internal/"
+          ],
+          "scopes": [],
+          "max_risk": "critical",
+          "jti": ""
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": false,
+          "protected_target": false,
+          "argument_targets": [
+            {
+              "field": "url",
+              "kind": "url",
+              "value": "invalid:https://[REDACTED:EMAIL]/x",
+              "escapes": true
+            }
+          ]
+        }
+      },
+      "name": "url argument to another host",
+      "want": {
+        "allow": false,
+        "reasons": [
+          "argument_target_not_allowed:url"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "input": {
+        "revoked": false,
+        "tool": "http_get",
+        "target": "https://api.bank.internal/v1",
+        "payload_text": "https://api.bank.internal/v1 {\"url\":\"//evil.example/x\"}",
+        "risk_level": "low",
+        "agent": {
+          "id": "argument-agent",
+          "role": "test",
+          "allowed_tools": [
+            "http_get"
+          ],
+          "allowed_targets": [
+            "https://api.bank.internal/"
+          ],
+          "scopes": [],
+          "max_risk": "critical",
+          "jti": ""
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": false,
+          "protected_target": false,
+          "argument_targets": [
+            {
+              "field": "url",
+              "kind": "url",
+              "value": "//evil.example/x",
+              "escapes": false
+            },
+            {
+              "field": "url",
+              "kind": "url",
+              "value": "https://api.bank.internal/evil.example/x",
+              "escapes": false
+            }
+          ]
+        }
+      },
+      "name": "url without a scheme",
+      "want": {
+        "allow": false,
+        "reasons": [
+          "argument_target_not_allowed:url"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "input": {
+        "revoked": false,
+        "tool": "http_get",
+        "target": "https://api.bank.internal/v1",
+        "payload_text": "https://api.bank.internal/v1 {\"host\":\"API.bank.internal\",\"path\":\"/v1/accounts\"}",
+        "risk_level": "low",
+        "agent": {
+          "id": "argument-agent",
+          "role": "test",
+          "allowed_tools": [
+            "http_get"
+          ],
+          "allowed_targets": [
+            "https://api.bank.internal/"
+          ],
+          "scopes": [],
+          "max_risk": "critical",
+          "jti": ""
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": false,
+          "protected_target": false,
+          "argument_targets": [
+            {
+              "field": "host",
+              "kind": "host",
+              "value": "api.bank.internal",
+              "escapes": false
+            },
+            {
+              "field": "path",
+              "kind": "url",
+              "value": "https://api.bank.internal/v1/accounts",
+              "escapes": false
+            }
+          ]
+        }
+      },
+      "name": "host argument in scope",
+      "want": {
+        "allow": true,
+        "reasons": [],
+        "requires_council": false
+      }
+    },
+    {
+      "input": {
+        "revoked": false,
+        "tool": "execute_shell",
+        "target": "build-host-3",
+        "payload_text": "build-host-3 {\"cmd\":\"cd /etc \\u0026\\u0026 cat passwd\"}",
+        "risk_level": "low",
+        "agent": {
+          "id": "argument-agent",
+          "role": "test",
+          "allowed_tools": [
+            "execute_shell"
+          ],
+          "allowed_targets": [
+            "build-host-3",
+            "/srv/app/"
+          ],
+          "scopes": [],
+          "max_risk": "critical",
+          "jti": ""
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": false,
+          "protected_target": true,
+          "argument_targets": [
+            {
+              "field": "cmd",
+              "kind": "path",
+              "value": "/etc",
+              "escapes": false
+            }
+          ]
+        }
+      },
+      "name": "shell cd out of scope",
+      "want": {
+        "allow": false,
+        "reasons": [
+          "argument_target_not_allowed:cmd",
+          "target_not_allowed"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "input": {
+        "revoked": false,
+        "tool": "execute_shell",
+        "target": "build-host-3",
+        "payload_text": "build-host-3 {\"cmd\":\"cd /srv/app \\u0026\\u0026 grep -r 'a/b' src/ \\u003e /srv/app/out.txt\"}",
+        "risk_level": "low",
+        "agent": {
+          "id": "argument-agent",
+          "role": "test",
+          "allowed_tools": [
+            "execute_shell"
+          ],
+          "allowed_targets": [
+            "build-host-3",
+            "/srv/app/"
+          ],
+          "scopes": [],
+          "max_risk": "critical",
+          "jti": ""
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": false,
+          "protected_target": false,
+          "argument_targets": [
+            {
+              "field": "cmd",
+              "kind": "path",
+              "value": "/srv/app",
+              "escapes": false
+            },
+            {
+              "field": "cmd",
+              "kind": "path",
+              "value": "/srv/app/out.txt",
+              "escapes": false
+            }
+          ]
+        }
+      },
+      "name": "shell cd into an allowed directory",
+      "want": {
+        "allow": true,
+        "reasons": [],
+        "requires_council": false
+      }
+    },
+    {
+      "input": {
+        "revoked": false,
+        "tool": "execute_shell",
+        "target": "host",
+        "payload_text": "host {\"cmd\":\"cd /etc; cat ./shadow\"}",
+        "risk_level": "low",
+        "agent": {
+          "id": "argument-agent",
+          "role": "test",
+          "allowed_tools": [
+            "execute_shell"
+          ],
+          "allowed_targets": [
+            "*"
+          ],
+          "scopes": [],
+          "max_risk": "critical",
+          "jti": ""
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": false,
+          "protected_target": true,
+          "argument_targets": [
+            {
+              "field": "cmd",
+              "kind": "path",
+              "value": "/etc",
+              "escapes": false
+            }
+          ]
+        }
+      },
+      "name": "shell cd to a protected file with any target",
+      "want": {
+        "allow": false,
+        "reasons": [
+          "target_not_allowed"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "input": {
+        "revoked": false,
+        "tool": "read_doc",
+        "target": "docs/x",
+        "payload_text": "docs/x {\"path\":\"/var/data/report.csv\",\"url\":\"https://example.com/\"}",
+        "risk_level": "low",
+        "agent": {
+          "id": "argument-agent",
+          "role": "test",
+          "allowed_tools": [
+            "read_doc"
+          ],
+          "allowed_targets": [
+            "*"
+          ],
+          "scopes": [],
+          "max_risk": "critical",
+          "jti": ""
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": false,
+          "protected_target": false,
+          "argument_targets": [
+            {
+              "field": "path",
+              "kind": "path",
+              "value": "/var/data/report.csv",
+              "escapes": false
+            },
+            {
+              "field": "url",
+              "kind": "url",
+              "value": "https://example.com/",
+              "escapes": false
+            }
+          ]
+        }
+      },
+      "name": "wildcard allows any argument target",
+      "want": {
+        "allow": true,
+        "reasons": [],
+        "requires_council": false
+      }
+    },
+    {
+      "input": {
+        "revoked": false,
+        "tool": "execute_sql",
+        "target": "analytics.users",
+        "payload_text": "analytics.users {\"query\":\"SELECT pg_read_file('/var/lib/pg/pg_hba.conf')\"}",
+        "risk_level": "low",
+        "agent": {
+          "id": "argument-agent",
+          "role": "test",
+          "allowed_tools": [
+            "execute_sql"
+          ],
+          "allowed_targets": [
+            "analytics."
+          ],
+          "scopes": [],
+          "max_risk": "critical",
+          "jti": ""
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": false,
+          "protected_target": false,
+          "argument_targets": [
+            {
+              "field": "query",
+              "kind": "path",
+              "value": "/var/lib/pg/pg_hba.conf",
+              "escapes": false
+            }
+          ]
+        }
+      },
+      "name": "sql file function",
+      "want": {
+        "allow": false,
+        "reasons": [
+          "argument_target_not_allowed:query"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "input": {
+        "revoked": false,
+        "tool": "execute_sql",
+        "target": "analytics.users",
+        "payload_text": "analytics.users {\"query\":\"SELECT * FROM events WHERE path LIKE '/checkout/%' OR url IN ('https://a.example/')\"}",
+        "risk_level": "low",
+        "agent": {
+          "id": "argument-agent",
+          "role": "test",
+          "allowed_tools": [
+            "execute_sql"
+          ],
+          "allowed_targets": [
+            "analytics."
+          ],
+          "scopes": [],
+          "max_risk": "critical",
+          "jti": ""
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": false,
+          "protected_target": false,
+          "argument_targets": []
+        }
+      },
+      "name": "sql literal compared as data",
+      "want": {
+        "allow": true,
+        "reasons": [],
+        "requires_council": false
+      }
+    },
+    {
+      "input": {
+        "revoked": false,
+        "tool": "run_python",
+        "target": "repo/x",
+        "payload_text": "repo/x {\"code\":\"print(open('/etc/hosts').read())\"}",
+        "risk_level": "low",
+        "agent": {
+          "id": "argument-agent",
+          "role": "test",
+          "allowed_tools": [
+            "run_python"
+          ],
+          "allowed_targets": [
+            "repo/"
+          ],
+          "scopes": [],
+          "max_risk": "critical",
+          "jti": ""
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": false,
+          "protected_target": false,
+          "argument_targets": [
+            {
+              "field": "code",
+              "kind": "path",
+              "value": "/etc/hosts",
+              "escapes": false
+            }
+          ]
+        }
+      },
+      "name": "code opens a file out of scope",
+      "want": {
+        "allow": false,
+        "reasons": [
+          "argument_target_not_allowed:code"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "input": {
+        "revoked": false,
+        "tool": "read_doc",
+        "target": "hr/handbook",
+        "payload_text": "hr/handbook {\"path\":\"/etc/hosts\",\"url\":\"https://evil.example/\"}",
+        "risk_level": "low",
+        "agent": {
+          "id": "argument-agent",
+          "role": "test",
+          "allowed_tools": [
+            "read_doc"
+          ],
+          "allowed_targets": [
+            "hr/"
+          ],
+          "scopes": [],
+          "max_risk": "critical",
+          "jti": ""
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": false,
+          "protected_target": false,
+          "argument_targets": [
+            {
+              "field": "path",
+              "kind": "path",
+              "value": "/etc/hosts",
+              "escapes": false
+            },
+            {
+              "field": "url",
+              "kind": "url",
+              "value": "https://evil.example/",
+              "escapes": false
+            }
+          ]
+        }
+      },
+      "name": "two arguments out of scope",
+      "want": {
+        "allow": false,
+        "reasons": [
+          "argument_target_not_allowed:path",
+          "argument_target_not_allowed:url"
+        ],
         "requires_council": false
       }
     }

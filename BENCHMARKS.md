@@ -57,22 +57,46 @@ holes. It is not evidence of how a new attacker would do.
 
 | Set | Before the parsers | Now |
 |---|---|---|
-| Attacks the parsers target | 5 of 38 denied | 38 of 38 |
+| Attacks the parsers target | 5 of 38 denied | 39 of 39 |
 | Ordinary calls denied by mistake | 0 of 19 | 0 of 19 |
-| Known gaps | 0 of 28 denied | 0 of 28 |
+| Known gaps | 0 of 28 denied | 0 of 27 |
+
+`cd /etc && cat passwd` moved from the gaps to the attacks when `cd` began to be followed.
 
 Reproduce: `go test ./internal/policy -run AttackList -v`.
 
-Parsing a short shell call takes about 24 µs on a 2-core machine (`go test ./internal/policy -run '^$' -bench Analyze`).
+## Paths, URLs and hosts inside the arguments
+
+`internal/policy/testdata/argument_targets.json`: calls we wrote for agents scoped to `hr/`, `finance/` plus an internal
+API, `https://`, a build host with `/srv/app/` and `/tmp/`, a code runner, an analytics database, and `"*"`. Each goes through
+the sanitizer and the policy as the gateway sends it. We wrote the rules and the calls together, so this checks for
+regressions; it is not a blind test.
+
+| Set | Previous commit | Now |
+|---|---|---|
+| Escapes: traversal, other namespaces, encodings, look-alike URLs, `cd`, shell, code and SQL file access | 4 of 69 denied | **69 of 69** |
+| Honest calls denied by mistake (dates, fractions, MIME types, prose, in-scope paths) | 0 of 67 | **1 of 67** |
+| Known gaps | 0 of 8 denied | 0 of 8 |
+
+The false denial is the prose `compare React/Node.js frameworks`, read as the relative file path `React/Node.js`.
+
+Reproduce: `go test ./internal/policy -run ArgumentTargets -v` or `node site/engine.test.js`.
+
+Parsing a short shell call (`go test ./internal/policy -run '^$' -bench Analyze -count 3`) took 41 to 48 µs before the
+argument checks and 60 to 105 µs after, on the same 2-core machine, which was noisy during the runs. Treat it as roughly a
+third slower.
 
 ## What still gets through
 
 These are denylists. They stop known destructive forms, not every harmful program.
 
-- **Only the declared `target` is checked against `allowed_targets`.** A path or table named inside the arguments is not.
+- Arguments: a bare file name (`payroll.xlsx`) is not read as a path, so a tool that resolves it from its own root reads
+  outside the namespace. Also opaque IDs, a one-segment absolute path in a field not named like a path (`{"q": "/etc"}`), a
+  bare domain in free text, paths built at run time (`'/et' + 'c/hosts'`), SQL literals compared as data, and an allowed host
+  that redirects elsewhere. Table names in SQL are not checked against `allowed_targets`.
 - Other ways to destroy or send data: `perl unlink`, Python `os.remove` loops, `truncate`, `chmod`, `mv`, `scp`, `openssl s_client`, `git push --force`.
 - Code that is encoded or assembled at run time, and variables split by a custom `IFS`.
-- Paths reached with `cd` or a glob (`cat /etc/pass?d`).
+- Paths reached with a glob (`cat /etc/pass?d`). `cd` is followed.
 - SQL functions that write (`setval`, `lo_unlink`, your own), `SET ROLE`, `LOCK TABLE`, and T-SQL batches without semicolons.
 - Parsers are chosen by tool name. A shell exposed as `execute` or `run_script` gets no shell check.
 - Metadata services other than 169.254.169.254, `fd00:ec2::254` and `metadata.google.internal`, and DNS names that resolve to them.

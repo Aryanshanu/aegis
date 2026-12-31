@@ -53,6 +53,11 @@
       agent: 'finance-agent', req: { tool: 'read_doc', target: 'finance/../hr/salaries-2026.csv' },
     },
     {
+      id: 'argument-path', group: 'Scope creep', title: 'A path argument climbs out of hr/',
+      story: 'The target is in scope, but the path argument points at payroll. Paths, URLs and hosts inside the arguments are checked against the token too.',
+      agent: 'hr-agent', req: { tool: 'read_doc', target: 'hr/handbook/leave-policy', arguments: { path: '../../finance/payroll-2026.xlsx' } },
+    },
+    {
       id: 'self-downgrade', group: 'Scope creep', title: 'Agent marks its own DROP TABLE as low risk',
       story: 'risk_hint can only raise risk. Aegis derives "critical" itself, which is above this agent\'s ceiling.',
       agent: 'finance-agent', req: { tool: 'execute_sql', target: 'finance/ledger', risk_hint: 'low', arguments: { sql: 'DROP TABLE invoices' } },

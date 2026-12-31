@@ -90,6 +90,64 @@ test_decision_low_and_high_risk if {
 	d_high.requires_council == true
 }
 
+argument_agent := {
+	"id": "agent-hr-1",
+	"allowed_tools": ["read_doc"],
+	"allowed_targets": ["hr/"],
+	"scopes": [],
+	"max_risk": "high",
+}
+
+test_deny_argument_path_outside_allowed_targets if {
+	d := authz.decision with input as {
+		"revoked": false,
+		"tool": "read_doc",
+		"target": "hr/handbook",
+		"payload_text": "hr/handbook {\"path\":\"../finance/payroll.xlsx\"}",
+		"risk_level": "low",
+		"agent": argument_agent,
+		"analysis": {"argument_targets": [{"field": "path", "kind": "path", "value": "../finance/payroll.xlsx", "escapes": true}]},
+	}
+	d.allow == false
+	d.reasons == {"argument_target_not_allowed:path"}
+}
+
+test_allow_argument_path_under_allowed_target if {
+	authz.allow with input as {
+		"revoked": false,
+		"tool": "read_doc",
+		"target": "hr/handbook",
+		"payload_text": "hr/handbook {\"path\":\"hr/handbook/leave.md\"}",
+		"risk_level": "low",
+		"agent": argument_agent,
+		"analysis": {"argument_targets": [{"field": "path", "kind": "path", "value": "hr/handbook/leave.md", "escapes": false}]},
+	}
+}
+
+test_host_argument_matches_url_prefix if {
+	authz.allow with input as {
+		"revoked": false,
+		"tool": "http_get",
+		"target": "https://api.internal/x",
+		"payload_text": "https://api.internal/x {\"host\":\"api.internal\"}",
+		"risk_level": "low",
+		"agent": object.union(argument_agent, {"allowed_tools": ["http_get"], "allowed_targets": ["https://api.internal/"]}),
+		"analysis": {"argument_targets": [{"field": "host", "kind": "host", "value": "api.internal", "escapes": false}]},
+	}
+}
+
+test_wildcard_allows_argument_targets if {
+	authz.allow with input as {
+		"revoked": false,
+		"tool": "read_doc",
+		"target": "docs/x",
+		"payload_text": "docs/x {\"path\":\"/var/data/x\"}",
+		"risk_level": "low",
+		"agent": object.union(argument_agent, {"allowed_targets": ["*"]}),
+		"analysis": {"argument_targets": [{"field": "path", "kind": "path", "value": "/var/data/x", "escapes": false}]},
+	}
+}
+
 # Shared parity fixture: policies/testdata/parity/data.json is also run against
 # evaluateEmbedded by internal/policy/parity_test.go, so OPA and the Go fallback
 # must return the same allow/reasons/requires_council for every case.
