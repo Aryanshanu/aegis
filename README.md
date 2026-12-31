@@ -158,6 +158,39 @@ flowchart LR
 | 8. Execute | `internal/gateway` | Forwards only the scrubbed request to an allow-listed upstream |
 | 9. Screen output | `internal/sanitizer` | Withholds injected tool output (`output_quarantined`) and masks leaked secrets |
 
+## Recently hardened
+
+Each of these was allowed before and now has a test:
+
+| Attempt | Now |
+|---|---|
+| `UPDATE` by a read-only agent | denied |
+| `DROP  TABLE`, `DROP/**/TABLE`, or a newline inside the command | denied |
+| The same SQL through a differently named SQL tool | denied |
+| `rm -fr /`, `cat x\|sh` | denied |
+| Scope `hr` reaching `hr-private` | denied |
+| Override instructions in Spanish or polite English | detected |
+
+Pattern rules can still be worded around. Use a read-only database account and a sandbox as well.
+
+## One of three layers of agent security
+
+```mermaid
+flowchart LR
+    U([You]) --> G["AI Governance Toolkit<br/>prompts, outputs, audit"]
+    G --> A["Aegis<br/>agent actions, kill switch"]
+    A --> S["MCP Sentinel<br/>server behaviour"]
+    S --> W([Mail, databases, APIs])
+```
+
+| Layer | Guards | Question it answers |
+|---|---|---|
+| [MCP Sentinel](https://github.com/Aryanshanu/mcp-sentinel) | The server an agent calls | Does the server do only what you asked? |
+| **Aegis** (this repo) | The actions an agent takes | Is this agent allowed to do this? |
+| [AI Governance Toolkit](https://github.com/Aryanshanu/awesome-ai-governance-toolkit) | Prompts, outputs and records | What went in and out, and who approved it? |
+
+These are separate projects that cover different points. They are not yet wired together in code.
+
 ## Built to be trusted
 
 | | |
