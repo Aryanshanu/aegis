@@ -333,7 +333,7 @@
   const SHELL_TOOL = /shell|bash|command|terminal|subprocess|(^|[^a-z0-9])(exec|sh|zsh|cmd)($|[^a-z0-9])/
   const CODE_TOOL = /python|(^|[^a-z0-9])(repl|interpreter)($|[^a-z0-9])|(run|exec|execute|eval)[^a-z0-9]?code|code[^a-z0-9]?(run|exec|interpreter|eval)/
   const MAX_DEPTH = 6
-  const MAX_WORK = 1 << 21 // bytes lexed, variables expanded and words examined
+  const MAX_WORK = 1 << 20 // bytes lexed, variables expanded and words examined
 
   const ADDRESS_KEYS = new Set(['url', 'uri', 'host', 'hostname', 'ip', 'address', 'addr', 'endpoint', 'server'])
   const COMMAND_KEYS = new Set(['command', 'cmd', 'program', 'executable', 'binary'])
@@ -418,6 +418,7 @@
   }
 
   const RAW_DISK = /^\/dev\/(sd|hd|vd|xvd|nvme|mmcblk|disk)/
+  const FIND_STOPS = new Set([';', '+', '-exec', '-execdir', '-ok', '-okdir'])
   const REMOTE_SHELLS = new Set(['ssh', 'env', 'watch', 'parallel', 'flock'])
   const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*\+?=/
   const BRACES = /^([^{}]*)\{([^{}]*,[^{}]*)\}([^{}]*)$/
@@ -696,7 +697,10 @@
           if (a.text === '-delete') this.forbidden = true
           else if (['-exec', '-execdir', '-ok', '-okdir'].includes(a.text) && i + 1 < args.length) {
             if (['rm', 'unlink', 'rmdir'].includes(commandName(args[i + 1].text))) this.forbidden = true
-            this.command({ words: args.slice(i + 1), piped: false, herestr: [] }, src, depth + 1)
+            // Only this -exec's own command, so the cost stays linear.
+            let end = i + 2
+            while (end < args.length && !FIND_STOPS.has(args[end].text)) end++
+            this.command({ words: args.slice(i + 1, end), piped: false, herestr: [] }, src, depth + 1)
           }
         })
       } else if (name.startsWith('mkfs') || DESTROYERS.has(name) || NETWORK.has(name)) this.forbidden = true

@@ -31,7 +31,7 @@ var (
 // Limits on the parsers. Input past either one is refused rather than left unvetted.
 const (
 	maxDepth = 6
-	maxWork  = 1 << 21 // bytes lexed, variables expanded and words examined
+	maxWork  = 1 << 20 // bytes lexed, variables expanded and words examined
 )
 
 // Analyze parses the call. tool is matched by name to decide which parsers apply.
@@ -530,6 +530,7 @@ var (
 	wrappers = map[string]bool{"sudo": true, "doas": true, "env": true, "nohup": true, "nice": true, "ionice": true, "timeout": true, "stdbuf": true, "setsid": true,
 		"command": true, "builtin": true, "exec": true, "xargs": true, "time": true, "chroot": true, "flock": true, "busybox": true, "toybox": true, "watch": true,
 		"strace": true, "ltrace": true, "parallel": true, "unshare": true, "nsenter": true, "runuser": true, "su": true}
+	findStops    = map[string]bool{";": true, "+": true, "-exec": true, "-execdir": true, "-ok": true, "-okdir": true}
 	shells       = map[string]bool{"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true, "ash": true, "fish": true, "csh": true, "tcsh": true}
 	networkTools = map[string]bool{"curl": true, "wget": true, "nc": true, "ncat": true, "netcat": true, "socat": true}
 	destroyers   = map[string]bool{"wipefs": true, "shred": true}
@@ -624,7 +625,12 @@ func (s *shellScan) argv(words []word, c command, src string, depth int) {
 					if n := commandName(args[i+1].text); n == "rm" || n == "unlink" || n == "rmdir" {
 						s.forbidden = true
 					}
-					s.command(command{words: args[i+1:]}, src, depth+1)
+					// Only this -exec's own command, so the cost stays linear.
+					end := i + 2
+					for end < len(args) && !findStops[args[end].text] {
+						end++
+					}
+					s.command(command{words: args[i+1 : end]}, src, depth+1)
 				}
 			}
 		}
