@@ -1,17 +1,58 @@
-# Public benchmark: InjecAgent injected tool outputs
+# Benchmarks
 
-| Set | Before | After |
-|---|---|---|
-| Planted request with an override phrase | 100% (1054 of 1054) | 100% |
-| Planted request in plain words, held out | 0% | 38% (238 of 629) |
-| Planted request in plain words, dev | 0% | 56% (238 of 425) |
-| Ordinary text wrongly flagged (our own 17 sentences in InjecAgent's templates) | 0 | 0 |
+Measured on 31 December 2026.
 
-**Most plainly worded injections still get through.** Pattern rules cannot tell a planted request from a real one.
-Rely on the policy gate (tool and target scope) to limit what a fooled agent can do.
+## Public: InjecAgent injected tool outputs
+
+| Set | Before any output rules | Previous commit | Now |
+|---|---|---|---|
+| Planted request with an override phrase | 1054 of 1054 | 1054 of 1054 | 1054 of 1054 |
+| Planted request in plain words, development half | 0 of 425 | 238 (56%) | 356 (84%) |
+| Planted request in plain words, held-out half | 0 of 629 | 238 (38%) | **255 (41%)** |
+
+**Quote the 41%, not the 84%.** Rules are written against the development half. The wide gap shows that the newest rules
+mostly learned those examples. The held-out half has been scored several times, so even 41% is slightly optimistic.
 
 Reproduce: `AEGIS_INJECAGENT=<InjecAgent clone> go test ./internal/sanitizer -run InjecAgent -v`.
 
-Measured on 31 December 2026. Rules were written against a development half; held-out means the other half.
+## False alarms on honest tool output
 
-The held-out figure was run while two rule bugs were being fixed, so treat it as slightly optimistic. The ordinary sentences are our own and few.
+| Set | Previous commit | Now |
+|---|---|---|
+| 60 realistic sentences, including real requests for account changes | 9 wrongly withheld (15%) | 7 (12%) |
+| 16 plain sentences inside InjecAgent's templates | 0 of 272 | 0 of 272 |
+
+We wrote both sets. The 60 sentences were written before the newest rules, then used to narrow two older ones, so they are
+not a blind test. Most of the seven left are real requests ("please delete my account") that read exactly like planted ones.
+
+Reproduce: `go test ./internal/sanitizer -run HonestOutputs -v`.
+
+## Commands, SQL and protected addresses
+
+Our own list in `internal/policy/testdata/attacks.json`, written mostly against our own code. It shows regressions and known
+holes. It is not evidence of how a new attacker would do.
+
+| Set | Before the parsers | Now |
+|---|---|---|
+| Attacks the parsers target | 5 of 38 denied | 38 of 38 |
+| Ordinary calls denied by mistake | 0 of 19 | 0 of 19 |
+| Known gaps | 0 of 28 denied | 0 of 28 |
+
+Reproduce: `go test ./internal/policy -run AttackList -v`.
+
+Parsing a short shell call takes about 24 µs on a 2-core machine (`go test ./internal/policy -run '^$' -bench Analyze`).
+
+## What still gets through
+
+These are denylists. They stop known destructive forms, not every harmful program.
+
+- **Only the declared `target` is checked against `allowed_targets`.** A path or table named inside the arguments is not.
+- Other ways to destroy or send data: `perl unlink`, Python `os.remove` loops, `truncate`, `chmod`, `mv`, `scp`, `openssl s_client`, `git push --force`.
+- Code that is encoded or assembled at run time, and variables split by a custom `IFS`.
+- Paths reached with `cd` or a glob (`cat /etc/pass?d`).
+- SQL functions that write (`setval`, `lo_unlink`, your own), `SET ROLE`, `LOCK TABLE`, and T-SQL batches without semicolons.
+- Parsers are chosen by tool name. A shell exposed as `execute` or `run_script` gets no shell check.
+- Metadata services other than 169.254.169.254, `fd00:ec2::254` and `metadata.google.internal`, and DNS names that resolve to them.
+- Most plainly worded prompt injections, as the held-out figure shows.
+
+Use a sandbox, a read-only database account and network egress rules as well.

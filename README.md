@@ -177,12 +177,15 @@ Each of these was allowed before and now has a test:
 | A secret in the target string being written to the audit ledger | masked |
 | A kill that fires while the request is still being decided | the tool does not run |
 | Override instructions in Spanish or polite English | detected |
+| `c''url`, `a=cu; $a...`, `find / -delete`, Python `rmtree`, including through tools named `exec` or `run_python` | denied |
+| `UPDATE "quoted name"` or `CALL proc()` by a read-only agent, including through `db_query` | denied |
+| `/etc//passwd`, or the metadata address written in decimal, hex, octal or IPv6 | denied |
 
 A scope that ends in `/`, `.` or `:` covers everything under it; any other scope covers that exact target and its `/` and `?` children. 
 
 > **Set `allowed_targets` when you onboard an agent.** It is deny by default: an agent with no listed target can call nothing. Use `["*"]` to allow any target except the protected system paths. Upgrading from 1.1.0 or earlier, where an empty list allowed anything? Add targets to your token requests first.
 
-Pattern rules can still be worded around. Use a read-only database account and a sandbox as well.
+Shell, code and SQL calls are parsed, not only pattern matched, but these are still denylists. Only the declared `target` is checked against `allowed_targets`, not paths inside the arguments. [BENCHMARKS.md](BENCHMARKS.md) lists what still gets through. Use a read-only database account and a sandbox as well.
 
 ## One of three layers of agent security
 
@@ -206,7 +209,7 @@ These are separate projects that cover different points. They are not yet wired 
 
 | | |
 | --- | --- |
-| **Fast** | A full decision takes about **0.24 ms** on GitHub's runners (`make bench`). A test fails the build if isolating an agent takes 50 ms or more. |
+| **Fast** | Decisions are made in process (`make bench` times one; parsing a short shell command adds about 24 µs). A test fails the build if isolating an agent takes 50 ms or more. |
 | **Tested** | More than 70 Go tests with the race detector, fuzzing of the sanitizer and policy, a real-PostgreSQL ledger test, Python integration tests against a real gateway binary, and a full Docker end-to-end run. |
 | **Policy parity** | `policies/testdata/parity/data.json` runs against both OPA and the embedded Go policy, so they can't drift apart. |
 | **Supply chain** | govulncheck, staticcheck and Trivy run in CI. Dependabot keeps dependencies current. |
