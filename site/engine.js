@@ -36,6 +36,8 @@
     }
     return sum % 10 === 0
   }
+  // A substitution in password=$(...) is a command, not a secret: keep it visible to policy.
+  const notCommand = (m) => !m.includes('$(') && !m.includes('`')
   const validSSN = (m) => {
     const area = m.slice(0, 3), group = m.slice(4, 6), serial = m.slice(7, 11)
     return area !== '000' && area !== '666' && area[0] !== '9' && group !== '00' && serial !== '0000'
@@ -65,8 +67,8 @@
     { category: 'google_api_key', re: /AIza[0-9A-Za-z\-_]{35}/g, mask: '[REDACTED:GOOGLE_API_KEY]' },
     { category: 'jwt_token', re: /\beyJ[A-Za-z0-9\-_]{8,}\.eyJ[A-Za-z0-9\-_]{8,}\.[A-Za-z0-9\-_]{8,}/g, mask: '[REDACTED:JWT]' },
     { category: 'bearer_token', re: /(\bbearer\s+)([A-Za-z0-9\-._~+/]{20,}=*)/dgi, mask: '[REDACTED:BEARER]', group: 2 },
-    { category: 'connection_string_password', re: /\b([a-z][a-z0-9+.\-]*:\/\/[^\s:/@]+:)([^\s@/]+)(@)/dg, mask: '[REDACTED:PASSWORD]', group: 2 },
-    { category: 'credential_assignment', re: /\b((?:password|passwd|pwd|passphrase|secret|client[_-]?secret|api[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token)["']?\s*[:=]\s*["']?)([^\s"',;&\[\]{}][^\s"',;&{}]{5,})/dgi, mask: '[REDACTED:CREDENTIAL]', group: 2 },
+    { category: 'connection_string_password', re: /\b([a-z][a-z0-9+.\-]*:\/\/[^\s:/@]+:)([^\s@/]+)(@)/dg, mask: '[REDACTED:PASSWORD]', group: 2, validate: notCommand },
+    { category: 'credential_assignment', re: /\b((?:password|passwd|pwd|passphrase|secret|client[_-]?secret|api[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token)["']?\s*[:=]\s*["']?)([^\s"',;&\[\]{}][^\s"',;&{}]{5,})/dgi, mask: '[REDACTED:CREDENTIAL]', group: 2, validate: notCommand },
     { category: 'ssn', re: /\b\d{3}-\d{2}-\d{4}\b/g, mask: '[REDACTED:SSN]', validate: validSSN },
     { category: 'credit_card', re: /\b(?:\d[ -]?){12,18}\d\b/g, mask: '[REDACTED:CREDIT_CARD]', validate: luhnValid },
     { category: 'iban', re: /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b/g, mask: '[REDACTED:IBAN]', validate: ibanValid },
@@ -572,6 +574,7 @@
         const known = vars.has(name)
         const value = known ? vars.get(name) : def
         if (!this.spend(value.length)) return j
+        if (value.includes('$()')) w.dynamic = true // assigned from a substitution
         if (name === 'IFS' && !inQuotes) endWord()
         else if (known || def !== '') {
           if (inQuotes) add(value)
@@ -804,7 +807,7 @@
 
   const SQL_OBJECTS = new Set(['table', 'database', 'schema', 'view', 'index', 'function', 'procedure', 'trigger', 'user', 'role', 'sequence', 'type',
     'extension', 'tablespace', 'policy', 'owned', 'system', 'server', 'publication', 'subscription', 'domain', 'event', 'rule', 'cast', 'aggregate',
-    'operator', 'language', 'collation', 'synonym', 'login', 'group', 'foreign'])
+    'operator', 'language', 'collation', 'synonym', 'login', 'group', 'foreign', 'privileges', 'conversion', 'statistics', 'access'])
   const SQL_MODIFIERS = new Set(['or', 'replace', 'temp', 'temporary', 'materialized', 'unlogged', 'global', 'local', 'unique', 'clustered',
     'nonclustered', 'definer', 'recursive', 'constraint', 'default'])
   const BEFORE_VERB = new Set(['explain', 'analyze', 'analyse', 'verbose', 'then', 'else', 'begin', 'loop'])
@@ -858,6 +861,18 @@
           if (SQL_OBJECTS.has(at(j).text) || (t.text === 'comment' && at(j).text === 'on')) return true
           break
         }
+        case 'refresh':
+          if (next.text === 'materialized') return true
+          break
+        case 'reassign':
+          if (next.text === 'owned') return true
+          break
+        case 'import':
+          if (next.text === 'foreign') return true
+          break
+        case 'bulk':
+          if (next.text === 'insert') return true
+          break
         case 'truncate':
           if (named(next)) return true
           break

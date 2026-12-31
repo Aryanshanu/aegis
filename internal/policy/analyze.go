@@ -326,6 +326,9 @@ func (s *shellScan) lex(src string, depth int) []command {
 		if !s.spend(len(value)) {
 			return j
 		}
+		if strings.Contains(value, "$()") { // assigned from a substitution
+			w.dynamic = true
+		}
 		switch {
 		case name == "IFS" && !inQuotes:
 			endWord()
@@ -824,7 +827,8 @@ var (
 	sqlObjects = map[string]bool{"table": true, "database": true, "schema": true, "view": true, "index": true, "function": true, "procedure": true,
 		"trigger": true, "user": true, "role": true, "sequence": true, "type": true, "extension": true, "tablespace": true, "policy": true, "owned": true,
 		"system": true, "server": true, "publication": true, "subscription": true, "domain": true, "event": true, "rule": true, "cast": true,
-		"aggregate": true, "operator": true, "language": true, "collation": true, "synonym": true, "login": true, "group": true, "foreign": true}
+		"aggregate": true, "operator": true, "language": true, "collation": true, "synonym": true, "login": true, "group": true, "foreign": true,
+		"privileges": true, "conversion": true, "statistics": true, "access": true}
 	sqlModifiers = map[string]bool{"or": true, "replace": true, "temp": true, "temporary": true, "materialized": true, "unlogged": true, "global": true,
 		"local": true, "unique": true, "clustered": true, "nonclustered": true, "definer": true, "recursive": true, "constraint": true, "default": true}
 	beforeVerb = map[string]bool{"explain": true, "analyze": true, "analyse": true, "verbose": true, "then": true, "else": true, "begin": true, "loop": true}
@@ -918,6 +922,14 @@ func statementWrites(st []sqlToken, depth int) bool {
 				j++
 			}
 			if sqlObjects[at(j).text] || (t.text == "comment" && at(j).text == "on") {
+				return true
+			}
+		case "refresh", "reassign", "import":
+			if next.text == map[string]string{"refresh": "materialized", "reassign": "owned", "import": "foreign"}[t.text] {
+				return true
+			}
+		case "bulk":
+			if next.text == "insert" {
 				return true
 			}
 		case "truncate":

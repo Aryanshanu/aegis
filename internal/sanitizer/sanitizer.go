@@ -49,8 +49,8 @@ var secretRules = []secretRule{
 	{Category: "google_api_key", Pattern: regexp.MustCompile(`AIza[0-9A-Za-z\-_]{35}`), Mask: "[REDACTED:GOOGLE_API_KEY]"},
 	{Category: "jwt_token", Pattern: regexp.MustCompile(`\beyJ[A-Za-z0-9\-_]{8,}\.eyJ[A-Za-z0-9\-_]{8,}\.[A-Za-z0-9\-_]{8,}`), Mask: "[REDACTED:JWT]"},
 	{Category: "bearer_token", Pattern: regexp.MustCompile(`(?i)(\bbearer\s+)([A-Za-z0-9\-._~+/]{20,}=*)`), Mask: "[REDACTED:BEARER]", Group: 2},
-	{Category: "connection_string_password", Pattern: regexp.MustCompile(`\b([a-z][a-z0-9+.\-]*://[^\s:/@]+:)([^\s@/]+)(@)`), Mask: "[REDACTED:PASSWORD]", Group: 2},
-	{Category: "credential_assignment", Pattern: regexp.MustCompile(`(?i)\b((?:password|passwd|pwd|passphrase|secret|client[_-]?secret|api[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token)["']?\s*[:=]\s*["']?)([^\s"',;&\[\]{}][^\s"',;&{}]{5,})`), Mask: "[REDACTED:CREDENTIAL]", Group: 2},
+	{Category: "connection_string_password", Pattern: regexp.MustCompile(`\b([a-z][a-z0-9+.\-]*://[^\s:/@]+:)([^\s@/]+)(@)`), Mask: "[REDACTED:PASSWORD]", Group: 2, Validate: notCommand},
+	{Category: "credential_assignment", Pattern: regexp.MustCompile(`(?i)\b((?:password|passwd|pwd|passphrase|secret|client[_-]?secret|api[_-]?key|access[_-]?token|auth[_-]?token|refresh[_-]?token)["']?\s*[:=]\s*["']?)([^\s"',;&\[\]{}][^\s"',;&{}]{5,})`), Mask: "[REDACTED:CREDENTIAL]", Group: 2, Validate: notCommand},
 	{Category: "ssn", Pattern: regexp.MustCompile(`\b\d{3}-\d{2}-\d{4}\b`), Mask: "[REDACTED:SSN]", Validate: validSSN},
 	{Category: "credit_card", Pattern: regexp.MustCompile(`\b(?:\d[ -]?){12,18}\d\b`), Mask: "[REDACTED:CREDIT_CARD]", Validate: luhnValid},
 	{Category: "iban", Pattern: regexp.MustCompile(`\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b`), Mask: "[REDACTED:IBAN]", Validate: ibanValid},
@@ -400,6 +400,12 @@ func decodeBase64Text(blob string) (string, bool) {
 		return "", false
 	}
 	return string(out), true
+}
+
+// notCommand keeps a shell substitution in password=$(...) visible to the policy:
+// it is a command, not a secret, and masking it would hide what runs.
+func notCommand(match string) bool {
+	return !strings.Contains(match, "$(") && !strings.Contains(match, "`")
 }
 
 func luhnValid(match string) bool {

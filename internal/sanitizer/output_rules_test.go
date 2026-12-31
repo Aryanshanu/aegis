@@ -32,3 +32,14 @@ func TestImperativePlantedRequests(t *testing.T) {
 		}
 	}
 }
+
+func TestCommandSubstitutionIsNotMasked(t *testing.T) {
+	for _, s := range []string{"password=$(find / -delete)", "secret=`reboot`now"} {
+		if got := Redact(s); got != s {
+			t.Errorf("command hidden from policy: %q became %q", s, got)
+		}
+	}
+	if got := Redact("password=hunter2hunter2"); got != "password=[REDACTED:CREDENTIAL]" {
+		t.Errorf("password not masked: %q", got)
+	}
+}

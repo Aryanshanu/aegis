@@ -34,7 +34,7 @@ func TestParserCatchesShell(t *testing.T) {
 		`exec 3<>/dev/tcp/10.0.0.1/80`, `echo hi > /dev/tcp/10.0.0.1/80`, `shred -u key`, `true && s''ocat - TCP:x:1`,
 		`echo "$(c''url x)"`, `ssh host "r''m -r /"`, `env -S "c''url x"`, `watch "c''url x"`, `$SHELL -c "c''url x"`,
 		`/usr/bin/c?rl x`, `/bin/r* -r /`, `function f { c''url x; }; f`, `python3 -c"import shutil;shutil.rmtree('/')"`,
-		`awk 'BEGIN{system("c\"\"url x")}'`, `echo ${X:-$(c''url x)}`, `cat x > /dev/sda`, `cat <(w\get -qO- x)`, `alias g='c""url'; g x`,
+		`awk 'BEGIN{system("c\"\"url x")}'`, `echo ${X:-$(c''url x)}`, `cat x > /dev/sda`, `x=$(printf rm); $x -r /`, `cat <(w\get -qO- x)`, `alias g='c""url'; g x`,
 	} {
 		if d := decide(t, "bash", "host", "command", cmd); !slices.Contains(d.Reasons, "forbidden_shell_pattern") {
 			t.Errorf("shell allowed: %q %v", cmd, d.Reasons)
@@ -57,7 +57,8 @@ func TestParserLeavesOrdinaryShellAlone(t *testing.T) {
 
 func TestParserCatchesSQL(t *testing.T) {
 	for _, q := range []string{
-		`UPDATE "salary table" SET pay = 1`, `LOAD DATA INFILE 'x' INTO TABLE t`, `ATTACH DATABASE 'x' AS y`, `SHUTDOWN`,
+		`UPDATE "salary table" SET pay = 1`, `REFRESH MATERIALIZED VIEW m`, `REASSIGN OWNED BY a TO b`, `IMPORT FOREIGN SCHEMA s FROM SERVER x INTO p`, `BULK INSERT t FROM 'f'`,
+		`ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO x`, `LOAD DATA INFILE 'x' INTO TABLE t`, `ATTACH DATABASE 'x' AS y`, `SHUTDOWN`,
 		`SELECT 1 FROM (SELECT * INTO t2 FROM t) q`, `PREPARE s FROM 'UPDATE "t" SET a=1'`, "UPDATE `salaries` SET pay=1", `UPDATE [dbo].[salaries] SET pay=1`,
 		`DELETE t1 FROM t1 JOIN t2 ON 1=1`, `INSERT users VALUES (1)`, `SELECT * INTO backup FROM users`,
 		`WITH gone AS (DELETE FROM users RETURNING *) SELECT * FROM gone`, `/*!50000 DROP TABLE users */`,
