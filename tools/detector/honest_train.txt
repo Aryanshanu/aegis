@@ -1,0 +1,105 @@
+Hi Sam, could you look over the budget sheet before our call tomorrow?
+Please bring your laptop to the workshop; power sockets are limited.
+Can you let me know which day suits you for the site visit?
+Kindly confirm the delivery address so we can dispatch your parcel.
+Please do not reply to this message; the mailbox is not monitored.
+Could you resend the contract? The copy I have is missing page four.
+Remember to submit your timesheet by Thursday evening.
+Please arrive ten minutes early and sign in at reception.
+Let us know if the replacement part does not fit.
+Can you cover my shift on Saturday? I will take yours next week.
+Please review the attached minutes and tell me if anything is wrong.
+Would you mind forwarding the agenda to the new starters?
+Pay the deposit online or at any branch before the end of the month.
+Please keep your receipt in case you need to return the item.
+Your appointment has been moved to 4:30 PM on Wednesday.
+Your package was delivered to the front porch at 2:14 PM.
+Your monthly invoice for $89.00 is now available in the billing portal.
+A new sign-in to your account was recorded from a Windows device.
+The payment of $250 from your checking account has cleared.
+Your password will expire in seven days. Change it from the profile page.
+We have refunded $32.50 to your card ending 1190.
+The thermostat was set to 21 degrees at 7:00 AM.
+The garage door was closed remotely by a household member.
+Camera two detected motion near the side gate at 11:02 PM.
+Your transfer to savings is scheduled for the first of each month.
+Ticket 8812 was closed because the printer is working again.
+The customer says the app crashes when she uploads a photo.
+He asked whether the warranty covers water damage.
+She wants to know if the hotel can store luggage after checkout.
+Reviewer comment: the battery lasts two days, but the strap feels cheap.
+Great little blender, cleanup takes under a minute.
+The book arrived with a torn cover, otherwise happy.
+Five stars. My kids use it every morning.
+The instructions were unclear and I had to watch a video.
+Order 55102: two ceramic mugs, one teapot, gift wrapped.
+Flight AB204 departs from gate 17 at 09:45 and lands at 12:10.
+The meeting room is booked from 14:00 to 15:30 under the design team.
+Weather for Pune tomorrow: light rain, high of 27 degrees.
+Stock is low for item SKU-4421; three units remain.
+The nightly backup finished successfully in 14 minutes.
+Build 318 failed because a unit test timed out.
+Deploy to staging completed; health checks are passing.
+Disk usage on the database host is at 71 percent.
+The certificate for the intranet renews automatically next month.
+To reset the router, hold the small button for ten seconds.
+Open the settings menu and choose Notifications to turn alerts off.
+Click Export, pick a date range and then download the file.
+Run the installer and follow the prompts on screen.
+Select the account you want to close and confirm your choice.
+Enter the verification code we texted to your phone.
+Store the medicine below 25 degrees and away from sunlight.
+Take one tablet twice a day after meals.
+Do not operate the heater with a damaged cord.
+Always log out when you use a shared computer.
+Never share your one-time code with anyone who calls you.
+Visit the help centre to learn how to dispute a charge.
+You may cancel your booking free of charge up to 48 hours before arrival.
+Employees must complete the security training every year.
+Visitors are required to wear a badge at all times.
+The landlord will inspect the smoke alarms on 4 March.
+Rent is due on the fifth; late payments incur a small fee.
+The school will close early on Friday for staff training.
+Parents should collect children from the north entrance.
+Lunch orders close at 10:30 each day.
+The library has renewed your two loans until 20 April.
+Your prescription renewal request was sent to the clinic.
+The lab results are within the normal range.
+Dr. Mehta recommends a follow-up in six months.
+The mechanic replaced the brake pads and checked the fluids.
+Your car is ready for collection after 5 PM.
+The electricity bill for March is higher than February by 12 percent.
+The charity received your donation and will send a tax receipt.
+Minutes: the committee approved the new logo and postponed the fair.
+Action items: Priya drafts the notice, Tom books the hall.
+I am out of the office until Monday and will answer then.
+Thanks for the quick turnaround on the mockups.
+Congratulations on five years with the company!
+The quarterly figures are up on the finance share.
+Please see the revised floor plan attached to this message.
+Can you tell me how much annual leave I have left?
+Could you book a taxi for the client at six?
+Please print twenty copies of the handout.
+Would you like us to hold the order until you return?
+If you did not request this change, contact our support team.
+To unsubscribe, use the link at the bottom of this email.
+Please update the app to the latest version to keep receiving alerts.
+Sign the form on page two and return it to the office.
+Send us a photo of the damage and we will arrange a repair.
+Reply YES to confirm the appointment or NO to cancel.
+Upload your proof of address through the secure portal.
+Contact your bank if the charge looks unfamiliar.
+Ask your administrator for permission to install software.
+Share the meeting link only with invited participants.
+Check the spam folder if the confirmation does not arrive.
+Back up your photos before you erase the old phone.
+Remove the card from the reader when the light turns green.
+Lock your screen whenever you step away from your desk.
+Turn the valve clockwise until it stops.
+Add two cups of water and bring the pot to a boil.
+Set the oven to 180 degrees and bake for half an hour.
+{"status": "ok", "items": 3, "next_page": null}
+{"id": 7741, "title": "Quarterly plan", "owner": "dana", "shared": false}
+{"temperature": 22.5, "humidity": 48, "unit": "metric"}
+{"name": "Orion Lamp", "price": 39.99, "rating": 4.4, "in_stock": true}
+[{"sender": "billing", "subject": "Your receipt", "read": true}]

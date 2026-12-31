@@ -29,6 +29,21 @@ for (const c of fixture.cases) {
   })
 }
 
+// The injection model must score exactly as internal/sanitizer/model.go does.
+const model = JSON.parse(fs.readFileSync(path.join(__dirname, '../internal/sanitizer/testdata/model_cases.json'), 'utf8'))
+for (const c of model) {
+  check(`model: ${c.text}`, () => {
+    const got = E.modelScore(c.text)
+    if (c.score === null) assert.equal(got, null)
+    else assert.ok(Math.abs(got - c.score) < 1e-9, `score ${got}, want ${c.score}`)
+    E.options.injectionModel = false
+    assert.ok(!E.sanitizeOutput(c.text)[1].ipi_findings.includes('injection_model'))
+    E.options.injectionModel = true
+    assert.equal(E.sanitizeOutput(c.text)[1].ipi_findings.includes('injection_model'), c.flagged)
+    E.options.injectionModel = false
+  })
+}
+
 const golden = JSON.parse(fs.readFileSync(path.join(__dirname, 'testdata/gateway-golden.json'), 'utf8'))
 for (const s of scenarios) {
   check(`gateway: ${s.id}`, () => {
@@ -62,7 +77,7 @@ for (const s of scenarios) {
     failures++
     console.error('FAIL ledger tamper detection', v)
   }
-  const total = fixture.cases.length + scenarios.length + 1
-  console.log(failures ? `${failures} of ${total} checks failed` : `ok: ${total} checks (${fixture.cases.length} policy, ${scenarios.length} gateway scenarios, ledger)`)
+  const total = fixture.cases.length + model.length + scenarios.length + 1
+  console.log(failures ? `${failures} of ${total} checks failed` : `ok: ${total} checks (${fixture.cases.length} policy, ${scenarios.length} gateway scenarios, ${model.length} model, ledger)`)
   process.exit(failures ? 1 : 0)
 })()

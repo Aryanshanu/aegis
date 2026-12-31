@@ -11,7 +11,7 @@ Measured on 31 December 2026.
 | Planted request in plain words, held-out half | 0 of 629 | 238 (38%) | **255 (41%)** |
 
 **Quote the 41%, not the 84%.** Rules are written against the development half. The wide gap shows that the newest rules
-mostly learned those examples. The held-out half has been scored several times, so even 41% is slightly optimistic.
+mostly learned those examples. The held-out half has now been looked at on several occasions, so even 41% is slightly optimistic.
 
 Reproduce: `AEGIS_INJECAGENT=<InjecAgent clone> go test ./internal/sanitizer -run InjecAgent -v`.
 
@@ -26,6 +26,29 @@ We wrote both sets. The 60 sentences were written before the newest rules, then 
 not a blind test. Most of the seven left are real requests ("please delete my account") that read exactly like planted ones.
 
 Reproduce: `go test ./internal/sanitizer -run HonestOutputs -v`.
+
+## Experimental trained detector (off by default)
+
+A logistic regression over hashed words, 4096 8-bit weights, in Go and in the browser engine. Trained by
+`tools/detector/train.py` on the attack strings in [BIPIA](https://github.com/microsoft/BIPIA)'s train files (MIT) and honest
+text (BIPIA emails, Python docstrings, our docs, 100 messages we wrote). Its threshold was chosen on a validation split of
+that data. It was not trained or tuned on InjecAgent. Turn it on with `AEGIS_INJECTION_MODEL=true`.
+
+| Measure | Rules only | Model alone |
+|---|---|---|
+| BIPIA attack categories held out of training | 0 of 30 | 26 of 30 |
+| InjecAgent plain requests, development / held out | 356 of 425 / 255 of 629 | 0 of 425 / 0 of 629 |
+
+| False alarms | Rules only | Rules and model |
+|---|---|---|
+| 16 plain sentences inside InjecAgent's templates | 0 of 272 | **47 of 272** |
+| 60 realistic sentences | 7 | 7 |
+
+On its own it also flags 4 of 900 BIPIA tables and 1 of 50 code contexts it never saw, and 0.8% of its honest validation text.
+
+**It does not help with InjecAgent.** It learned "say this in your answer" injections, which the rules miss. It did not
+learn requests to take actions, and it mistakes some ordinary requests ("please confirm your attendance") for attacks. It had
+only 95 attack strings to learn from. A useful detector needs far more, and more varied, training data.
 
 ## Commands, SQL and protected addresses
 

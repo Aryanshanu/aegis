@@ -12,6 +12,8 @@
 - Revocations no longer expire after 24 hours.
 - Shell, code and SQL calls are tokenized and parsed, not only pattern matched: quoted command names, variables, substitutions, wrappers, `find -delete`, recursive deletion in Python or JavaScript, quoted SQL identifiers and dynamic SQL. These checks now also cover tools such as `exec`, `run_python` and `db_query`.
 - Protected paths and cloud metadata addresses are recognised in other spellings (`/etc//passwd`, decimal, hex, octal and IPv6 forms).
+- Imperative planted requests in tool output are caught and two noisy rules are narrower; a command substitution in `password=$(...)` is no longer masked from policy.
+- Experimental trained injection detector, off unless `AEGIS_INJECTION_MODEL=true`.
 - A custom OPA policy receives the parser findings as `input.analysis`.
 
 ## 1.1.0 (2026-12-14)

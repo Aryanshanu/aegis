@@ -22,6 +22,17 @@
 
 ---
 
+## Benchmarks
+
+| Measured 31 December 2026 | Result |
+| --- | --- |
+| [InjecAgent](https://github.com/uiuc-kang-lab/InjecAgent): injected requests carrying an override phrase, flagged | **1054 of 1054** |
+| InjecAgent: the same requests in plain words, flagged, held-out half | **255 of 629 (41%)** |
+| Realistic honest tool output wrongly withheld (our own 60 sentences) | **7 of 60 (12%)** |
+| Command, SQL and address attacks denied (our own list, not independent) | **38 of 38**, plus 28 known gaps that get through |
+
+Most plainly worded injections still get through, so keep tool and target scopes tight. Method, before-and-after figures and gaps: [BENCHMARKS.md](BENCHMARKS.md).
+
 Give an LLM agent a SQL connection, a shell or an HTTP client and it becomes the most privileged and least predictable account in your company. One poisoned web page, one hallucinated argument, one prompt injection, and it reads payroll, drops a table or posts your customers to a webhook.
 
 **Aegis is a gateway that sits between your agents and their tools.** Every tool call is checked against the agent's scope, scrubbed of secrets, screened for injected instructions on the way in *and* on the way out, and reviewed by a council of models when it's risky. When an agent goes rogue, its credentials are revoked in well under 50 milliseconds. The agent never sees the policy, only the verdict.
@@ -39,8 +50,6 @@ HR agent ──▶ read_doc finance/../finance/board-pack.pdf    KILL_SWITCH  re
 <a href="https://aryanshanu.github.io/aegis/"><img src="docs/assets/console.png" alt="The Aegis console: an HR agent probing finance data is isolated on its third attempt" width="100%"></a>
 
 The [project site](https://aryanshanu.github.io/aegis/) runs Aegis's rules in your browser. It has sixteen attacks you can launch with one click, or you can write your own request. You see each of the nine checks pass or fail, what the tool actually received, and a SHA-256 audit chain you can tamper with to watch verification catch it. The browser engine is a port of the Go gateway, and CI checks that it gives the same verdict on every scenario.
-
-**Measured on a public benchmark:** results, including what it misses, are in [BENCHMARKS.md](BENCHMARKS.md).
 
 ## What it stops
 
@@ -259,6 +268,7 @@ Admin routes take `Authorization: Bearer $AEGIS_ADMIN_TOKEN` or `X-Aegis-Admin-T
 | `AEGIS_REDIS_ADDR` | empty | Shares behaviour windows and revocations across replicas |
 | `AEGIS_POSTGRES_DSN` | empty | Durable audit ledger |
 | `AEGIS_UPSTREAM_ALLOWLIST` | empty | URL prefixes an agent may name in `upstream_url` |
+| `AEGIS_INJECTION_MODEL` | `false` | Experimental trained detector for tool output; read [its results](BENCHMARKS.md#experimental-trained-detector-off-by-default) first |
 | `AEGIS_MAX_DENIALS_PER_WINDOW` | `3` | Policy denials in the window that isolate an agent |
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `MISTRAL_API_KEY`, `AEGIS_OLLAMA_URL` | empty | Council judges |
 

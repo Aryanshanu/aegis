@@ -242,6 +242,9 @@ func (c *collector) detect(s string) {
 	}
 	view := matchView(s)
 	if c.output {
+		if modelEnabled && modelFlags(s) {
+			c.ipi["injection_model"] = struct{}{}
+		}
 		for _, rule := range outputRules {
 			if rule.Pattern.MatchString(view) {
 				c.ipi[rule.Label] = struct{}{}
