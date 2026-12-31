@@ -1,0 +1,100 @@
+{{- if .Values.killswitch.enabled }}
+{{- if not .Values.redis.addr }}
+{{- fail "killswitch.enabled requires redis.addr" }}
+{{- end }}
+{{- $agentNS := default .Release.Namespace .Values.killswitch.agentNamespace }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "aegis.fullname" . }}-killswitch
+  labels:
+    {{- include "aegis.labels" . | nindent 4 }}
+---
+{{- if eq .Values.killswitch.isolationMode "kubernetes" }}
+# Least privilege: list and label pods in the agent namespace only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "aegis.fullname" . }}-killswitch
+  namespace: {{ $agentNS }}
+  labels:
+    {{- include "aegis.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "aegis.fullname" . }}-killswitch
+  namespace: {{ $agentNS }}
+  labels:
+    {{- include "aegis.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "aegis.fullname" . }}-killswitch
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "aegis.fullname" . }}-killswitch
+    namespace: {{ .Release.Namespace }}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "aegis.fullname" . }}-killswitch
+  labels:
+    {{- include "aegis.labels" . | nindent 4 }}
+    app.kubernetes.io/component: killswitch
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "aegis.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: killswitch
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ include "aegis.name" . }}
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: killswitch
+    spec:
+      serviceAccountName: {{ include "aegis.fullname" . }}-killswitch
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: killswitch
+          image: {{ include "aegis.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["aegis-killswitch"]
+          env:
+            - name: AEGIS_REDIS_ADDR
+              value: {{ .Values.redis.addr | quote }}
+            - name: AEGIS_FORENSIC_DIR
+              value: /app/forensics
+            - name: AEGIS_ISOLATION_MODE
+              value: {{ .Values.killswitch.isolationMode | quote }}
+            - name: AEGIS_AGENT_NAMESPACE
+              value: {{ $agentNS | quote }}
+            - name: AEGIS_ISOLATION_WEBHOOK_URL
+              value: {{ .Values.killswitch.webhookURL | quote }}
+            - name: AEGIS_REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "aegis.secretName" . }}
+                  key: AEGIS_REDIS_PASSWORD
+                  optional: true
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.killswitch.resources | nindent 12 }}
+          volumeMounts:
+            - name: forensics
+              mountPath: /app/forensics
+      volumes:
+        - name: forensics
+          emptyDir: {}
+{{- end }}

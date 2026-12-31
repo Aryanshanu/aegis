@@ -1,0 +1,12 @@
+Aegis gateway {{ .Chart.AppVersion }} is deployed as {{ include "aegis.fullname" . }}.
+
+Agents call:   http://{{ include "aegis.fullname" . }}.{{ .Release.Namespace }}.svc:{{ .Values.service.port }}/v1/intercept
+Readiness:     /readyz checks{{ if .Values.opa.enabled }} OPA{{ end }}{{ if .Values.redis.addr }} Redis{{ end }}{{ if .Values.postgres.enabled }} PostgreSQL{{ end }}
+Control plane: send the admin token from Secret {{ include "aegis.secretName" . }} (key AEGIS_ADMIN_TOKEN).
+{{- if .Values.networkPolicy.enabled }}
+Only pods labelled aegis.dev/client=true may reach the gateway (networkPolicy.ingressFrom).
+{{- end }}
+{{- if and (gt (int .Values.replicaCount) 1) (not .Values.redis.addr) }}
+
+WARNING: more than one replica without redis.addr: kill-switch revocations are not shared between pods.
+{{- end }}

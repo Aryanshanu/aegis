@@ -1,0 +1,141 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "aegis.fullname" . }}
+  labels:
+    {{- include "aegis.labels" . | nindent 4 }}
+    app.kubernetes.io/component: gateway
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "aegis.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "aegis.selectorLabels" . | nindent 8 }}
+      annotations:
+        checksum/policy: {{ .Files.Get "files/aegis.rego" | sha256sum }}
+        {{- if not .Values.secrets.existingSecret }}
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: gateway
+          image: {{ include "aegis.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - secretRef:
+                name: {{ include "aegis.secretName" . }}
+          env:
+            - name: AEGIS_LISTEN_ADDR
+              value: ":8080"
+            - name: AEGIS_FORENSIC_DIR
+              value: /app/forensics
+            {{- if .Values.opa.enabled }}
+            - name: AEGIS_OPA_URL
+              value: "http://127.0.0.1:8181"
+            - name: AEGIS_OPA_FALLBACK
+              value: {{ .Values.opa.fallbackToEmbedded | quote }}
+            {{- end }}
+            {{- with .Values.redis.addr }}
+            - name: AEGIS_REDIS_ADDR
+              value: {{ . | quote }}
+            {{- end }}
+            - name: AEGIS_VELOCITY_WINDOW_SEC
+              value: {{ .Values.gateway.velocityWindowSec | quote }}
+            - name: AEGIS_MAX_REQ_PER_WINDOW
+              value: {{ .Values.gateway.maxRequestsPerWindow | quote }}
+            - name: AEGIS_MAX_DENIALS_PER_WINDOW
+              value: {{ .Values.gateway.maxDenialsPerWindow | quote }}
+            - name: AEGIS_MAX_PAYLOAD_BYTES
+              value: {{ .Values.gateway.maxPayloadBytes | quote }}
+            - name: AEGIS_MAX_TOKEN_BUDGET
+              value: {{ .Values.gateway.maxTokenBudget | quote }}
+            - name: AEGIS_TOKEN_BUDGET_WINDOW_SEC
+              value: {{ .Values.gateway.tokenBudgetWindowSec | quote }}
+            - name: AEGIS_ENABLE_LOCAL_SKEPTIC
+              value: {{ .Values.gateway.enableLocalSkeptic | quote }}
+            - name: AEGIS_COUNCIL_TIMEOUT_MS
+              value: {{ .Values.gateway.councilTimeoutMs | quote }}
+            - name: AEGIS_UPSTREAM_URL
+              value: {{ .Values.gateway.upstreamURL | quote }}
+            - name: AEGIS_UPSTREAM_ALLOWLIST
+              value: {{ join "," .Values.gateway.upstreamAllowlist | quote }}
+            - name: AEGIS_CORS_ORIGINS
+              value: {{ join "," .Values.gateway.corsOrigins | quote }}
+            {{- with .Values.gateway.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: forensics
+              mountPath: /app/forensics
+        {{- if .Values.opa.enabled }}
+        - name: opa
+          image: {{ .Values.opa.image }}
+          args:
+            - run
+            - --server
+            - --addr=127.0.0.1:8181
+            - --disable-telemetry
+            - /policies/aegis.rego
+          readinessProbe:
+            exec:
+              command: ["/opa", "version"]
+            periodSeconds: 10
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.opa.resources | nindent 12 }}
+          volumeMounts:
+            - name: policy
+              mountPath: /policies
+              readOnly: true
+        {{- end }}
+      volumes:
+        - name: forensics
+          emptyDir: {}
+        {{- if .Values.opa.enabled }}
+        - name: policy
+          configMap:
+            name: {{ include "aegis.fullname" . }}-policy
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
