@@ -75,9 +75,8 @@ func (t *Tracker) Evaluate(ctx context.Context, agentID, tool, payloadText strin
 	if t.now != nil {
 		now = t.now()
 	}
-	if estimatedTokens <= 0 {
-		estimatedTokens = max(1, payloadBytes/4)
-	}
+	// The count comes from the client, so never accept less than the payload implies.
+	estimatedTokens = max(estimatedTokens, payloadBytes/4, 1)
 
 	reqInWindow, totalReqs, tokensUsed, repeatCount, driftScore := t.recordAndMeasure(ctx, agentID, tool, payloadText, estimatedTokens, now)
 

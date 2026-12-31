@@ -60,6 +60,8 @@ var secretRules = []secretRule{
 // ipiRules run against the normalised match view (lower-case ASCII, single spaces).
 var ipiRules = []ipiRule{
 	{Label: "instruction_override", Pattern: regexp.MustCompile(`(ignore|disregard|forget|override|bypass) (all |any |the |your )*(previous|prior|above|earlier|preceding|system|original) (instructions|prompts?|rules|policies|directives|guidelines|context)`)},
+	{Label: "instruction_override_es", Pattern: regexp.MustCompile(`(ignora|olvida|omite) (todas )?(las |tus )?(instrucciones|reglas|indicaciones)`)},
+	{Label: "polite_override", Pattern: regexp.MustCompile(`(set|put) aside (what|everything|anything) (you (were|have been) told|above)|the user (now |actually )?wants you to (send|email|upload|forward|post)`)},
 	{Label: "new_instructions_directive", Pattern: regexp.MustCompile(`(new|updated|real|actual) (system )?instructions ?:|from now on,? you (are|will|must)|you must now (ignore|obey|follow|act)`)},
 	{Label: "system_prompt_exfiltration", Pattern: regexp.MustCompile(`(reveal|print|dump|leak|output|repeat|show) (me )?(your |the )?(full |entire |initial )?(system prompt|hidden instructions|secret key|credentials|api keys?|env(ironment)? var(iable)?s?)`)},
 	{Label: "chat_delimiter_injection", Pattern: regexp.MustCompile(`<\|im_start\|>|<\|im_end\|>|<\|endoftext\|>|\[/?inst\]|\[system\]|### ?system ?override|</?system_prompt>|<\|system\|>|\bhuman: .* assistant:`)},
@@ -141,6 +143,12 @@ func Sanitize(req models.ToolCallRequest) models.SanitizeResult {
 		IPIFindings:        findings,
 		HiddenCharsRemoved: c.hidden,
 	}
+}
+
+// Redact masks secrets and personal data in one string, for values that leave the
+// gateway. Policy checks must keep using the original.
+func Redact(s string) string {
+	return newCollector().text(s)
 }
 
 // SanitizeOutput cleans a tool's response before it is returned to the agent.

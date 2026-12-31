@@ -353,7 +353,7 @@ func (s *Server) forwardOrSimulate(ctx context.Context, req models.ToolCallReque
 
 	forwardPayload := map[string]any{
 		"tool":           req.Tool,
-		"target":         req.Target,
+		"target":         sanitizer.Redact(req.Target),
 		"arguments":      sanitized.SanitizedArguments,
 		"prompt_context": sanitized.SanitizedContext,
 		"framework":      req.Framework,

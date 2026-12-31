@@ -32,8 +32,24 @@ target_allowed if {
 
 target_allowed if {
 	some prefix in input.agent.allowed_targets
-	startswith(input.target, prefix)
+	under_prefix(input.target, prefix)
 	not dangerous_system_target
+}
+
+under_prefix(target, prefix) if {
+	prefix != ""
+	target == prefix
+}
+
+under_prefix(target, prefix) if {
+	endswith(prefix, "/")
+	startswith(target, prefix)
+}
+
+under_prefix(target, prefix) if {
+	prefix != ""
+	some separator in ["/", "?"]
+	startswith(target, concat("", [prefix, separator]))
 }
 
 dangerous_system_target if {
@@ -58,17 +74,40 @@ dangerous_system_target if {
 	regex.match(`\x00`, input.target)
 }
 
+# Lower-case; JSON-escaped newlines and SQL comments become spaces.
+command := regex.replace(regex.replace(regex.replace(lower(input.payload_text), `\\[ntr]`, " "), `/\*.*?\*/`, " "), `\s+`, " ")
+
+sql_writes := [
+	`\b(insert|merge)\s+into\b`,
+	`\breplace\s+into\b`,
+	`\bupdate\s+[^\s;]+(\s+(as\s+)?\w+)?\s+set\b`,
+	`\bdelete\s+from\b`,
+	`\b(drop|alter|create)\s+(or\s+replace\s+)?(table|database|schema|view|index|function|procedure|trigger|user|role)\b`,
+	`\btruncate\s+\S`,
+	`\b(grant|revoke)\s+[\w, ]+\s+(on|to|from)\b`,
+	`\bcopy\s+\S+.*?\b(to|from)\s+(program\b|')`,
+]
+
+shell_patterns := [
+	`\brm\s+(-\S+\s+)*(-[a-z]*r[a-z]*|--recursive)\b`,
+	`\bmkfs\b`,
+	`:\(\)\s*\{`,
+	`\b(curl|wget|nc|ncat)\b`,
+	`\|\s*(sh|bash|zsh|dash)\b`,
+	`\bdd\s+if=`,
+]
+
 forbidden_sql_mutation if {
-	input.tool == "execute_sql"
+	contains(lower(input.tool), "sql")
 	not "sql:write" in input.agent.scopes
-	some kw in ["drop table", "drop database", "truncate ", "delete from", "alter table", "grant all"]
-	contains(lower(input.payload_text), kw)
+	some pattern in sql_writes
+	regex.match(pattern, command)
 }
 
 forbidden_shell_pattern if {
-	input.tool in ["execute_shell", "run_command", "bash"]
-	some pat in ["rm -rf /", "mkfs.", ":(){:|:&};:", "curl ", "wget ", "| sh", "| bash", "nc -e"]
-	contains(lower(input.payload_text), pat)
+	regex.match(`shell|bash|command|terminal`, lower(input.tool))
+	some pattern in shell_patterns
+	regex.match(pattern, command)
 }
 
 within_risk_ceiling if {

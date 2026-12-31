@@ -102,11 +102,11 @@ func (m *Manager) Trigger(ctx context.Context, agentID, tokenID, reason string, 
 
 	// 2. Persist revocation & broadcast isolation signal to standalone killswitch daemons via Redis
 	if m.rdb != nil {
-		if err := m.rdb.Set(ctx, fmt.Sprintf("aegis:revoked:%s", agentID), reason, 24*time.Hour).Err(); err != nil {
+		if err := m.rdb.Set(ctx, fmt.Sprintf("aegis:revoked:%s", agentID), reason, 0).Err(); err != nil {
 			slog.Error("killswitch: could not share revocation with other replicas", "agent_id", agentID, "err", err)
 		}
 		if tokenID != "" {
-			_ = m.rdb.Set(ctx, fmt.Sprintf("aegis:revoked_jti:%s", tokenID), reason, 24*time.Hour).Err()
+			_ = m.rdb.Set(ctx, fmt.Sprintf("aegis:revoked_jti:%s", tokenID), reason, 0).Err()
 		}
 	}
 

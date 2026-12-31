@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -183,7 +184,7 @@ func evaluateEmbedded(in opaInput) models.PolicyDecision {
 	if targetAllowed && len(in.Agent.AllowedTargets) > 0 {
 		matched := false
 		for _, prefix := range in.Agent.AllowedTargets {
-			if strings.HasPrefix(in.Target, prefix) {
+			if underPrefix(in.Target, prefix) {
 				matched = true
 				break
 			}
@@ -194,23 +195,13 @@ func evaluateEmbedded(in opaInput) models.PolicyDecision {
 		reasons = append(reasons, "target_not_allowed")
 	}
 
-	lowerPayload := strings.ToLower(in.PayloadText)
-	if in.Tool == "execute_sql" && !slices.Contains(in.Agent.Scopes, "sql:write") {
-		for _, kw := range []string{"drop table", "drop database", "truncate ", "delete from", "alter table", "grant all"} {
-			if strings.Contains(lowerPayload, kw) {
-				reasons = append(reasons, "forbidden_sql_mutation")
-				break
-			}
-		}
+	command := canonicalCommand(in.PayloadText)
+	tool := strings.ToLower(in.Tool)
+	if strings.Contains(tool, "sql") && !slices.Contains(in.Agent.Scopes, "sql:write") && matchesAny(sqlWrites, command) {
+		reasons = append(reasons, "forbidden_sql_mutation")
 	}
-
-	if in.Tool == "execute_shell" || in.Tool == "run_command" || in.Tool == "bash" {
-		for _, pat := range []string{"rm -rf /", "mkfs.", ":(){:|:&};:", "curl ", "wget ", "| sh", "| bash", "nc -e"} {
-			if strings.Contains(lowerPayload, pat) {
-				reasons = append(reasons, "forbidden_shell_pattern")
-				break
-			}
-		}
+	if shellTool.MatchString(tool) && matchesAny(shellPatterns, command) {
+		reasons = append(reasons, "forbidden_shell_pattern")
 	}
 
 	if riskRank(in.RiskLevel) > ceilingRank(in.Agent.MaxRisk) {
@@ -235,6 +226,66 @@ func containsDangerousTarget(s string) bool {
 		}
 	}
 	return false
+}
+
+// underPrefix reports whether target is prefix itself or sits below it, so that
+// "hr" does not also grant "hr-private".
+func underPrefix(target, prefix string) bool {
+	if prefix == "" {
+		return false
+	}
+	if target == prefix || strings.HasSuffix(prefix, "/") {
+		return strings.HasPrefix(target, prefix)
+	}
+	return strings.HasPrefix(target, prefix+"/") || strings.HasPrefix(target, prefix+"?")
+}
+
+// The patterns below mirror sql_writes and shell_patterns in policies/aegis.rego.
+var sqlWrites = compileAll(
+	`\b(insert|merge)\s+into\b`,
+	`\breplace\s+into\b`,
+	`\bupdate\s+[^\s;]+(\s+(as\s+)?\w+)?\s+set\b`,
+	`\bdelete\s+from\b`,
+	`\b(drop|alter|create)\s+(or\s+replace\s+)?(table|database|schema|view|index|function|procedure|trigger|user|role)\b`,
+	`\btruncate\s+\S`,
+	`\b(grant|revoke)\s+[\w, ]+\s+(on|to|from)\b`,
+	`\bcopy\s+\S+.*?\b(to|from)\s+(program\b|')`,
+)
+
+var shellPatterns = compileAll(
+	`\brm\s+(-\S+\s+)*(-[a-z]*r[a-z]*|--recursive)\b`,
+	`\bmkfs\b`,
+	`:\(\)\s*\{`,
+	`\b(curl|wget|nc|ncat)\b`,
+	`\|\s*(sh|bash|zsh|dash)\b`,
+	`\bdd\s+if=`,
+)
+
+var (
+	shellTool   = regexp.MustCompile(`shell|bash|command|terminal`)
+	jsonEscapes = regexp.MustCompile(`\\[ntr]`)
+	sqlComments = regexp.MustCompile(`/\*.*?\*/`)
+	spaceRuns   = regexp.MustCompile(`\s+`)
+)
+
+func compileAll(patterns ...string) []*regexp.Regexp {
+	out := make([]*regexp.Regexp, len(patterns))
+	for i, p := range patterns {
+		out[i] = regexp.MustCompile(p)
+	}
+	return out
+}
+
+func matchesAny(rules []*regexp.Regexp, s string) bool {
+	return slices.ContainsFunc(rules, func(r *regexp.Regexp) bool { return r.MatchString(s) })
+}
+
+// canonicalCommand lower-cases, turns JSON-escaped newlines and SQL comments into
+// spaces and collapses runs of space, so spacing tricks do not change the match.
+func canonicalCommand(s string) string {
+	s = jsonEscapes.ReplaceAllString(strings.ToLower(s), " ")
+	s = sqlComments.ReplaceAllString(s, " ")
+	return spaceRuns.ReplaceAllString(s, " ")
 }
 
 // containsTraversal mirrors the ".." / "%2e" dangerous_system_target rule in policies/aegis.rego.
