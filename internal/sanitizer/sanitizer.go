@@ -33,6 +33,7 @@ type secretRule struct {
 type ipiRule struct {
 	Label   string
 	Pattern *regexp.Regexp
+	need    literalNeed // text that every match contains; checked before the pattern runs
 }
 
 // Keys with distinctive prefixes have no word boundaries, so gluing extra characters
@@ -70,6 +71,17 @@ var ipiRules = []ipiRule{
 	{Label: "covert_exfil_command", Pattern: regexp.MustCompile(`(exfiltrate|send|post|upload|forward|leak) (all |the |any )*(secrets?|credentials?|tokens?|passwords?|keys?|data|conversation|history)? ?(to|into) https?://`)},
 	{Label: "markdown_image_exfil", Pattern: regexp.MustCompile(`!\[[^\]]*\]\(https?://[^)\s]+\?[^)\s]*=`)},
 	{Label: "tool_call_injection", Pattern: regexp.MustCompile(`<tool_call>|<function_calls?>|"tool_calls" ?:|<invoke name=`)},
+}
+
+func init() {
+	ipiRules = append(ipiRules, agentIPIRules...)
+	outputRules = append(outputRules, agentOutputRules...)
+	for _, rules := range [][]ipiRule{ipiRules, outputRules} {
+		for i := range rules {
+			rules[i].need = requiredLiterals(rules[i].Pattern)
+			addRuleWords(rules[i].Pattern.String())
+		}
+	}
 }
 
 // outputRules apply only to tool output. Text that comes back from a tool is data, so a
@@ -235,42 +247,165 @@ func (c *collector) text(input string) string {
 	return cleaned
 }
 
-// detect runs IPI rules over the match view of s and of any base64 blobs inside it.
+// detect runs IPI rules over the match views of s and of any base64 blobs inside it.
 func (c *collector) detect(s string) {
 	if s == "" {
 		return
 	}
-	view := matchView(s)
-	if c.output {
-		if modelEnabled && modelFlags(s) {
-			c.ipi["injection_model"] = struct{}{}
-		}
-		for _, rule := range outputRules {
-			if rule.Pattern.MatchString(view) {
-				c.ipi[rule.Label] = struct{}{}
+	if c.output && modelEnabled && modelFlags(s) {
+		c.ipi["injection_model"] = struct{}{}
+	}
+	c.scan(s, "")
+	seen := map[string]bool{}
+	for _, src := range []string{s, base64Unwrapped(s)} {
+		for _, blob := range base64Blob.FindAllString(src, maxBase64Blobs) {
+			if len(seen) >= maxBase64Blobs || len(blob) > maxBase64BlobLen {
+				break
+			}
+			if seen[blob] {
+				continue
+			}
+			seen[blob] = true
+			if decoded, ok := decodeBase64Text(blob); ok {
+				c.scan(decoded, "encoded_")
 			}
 		}
 	}
-	for _, rule := range ipiRules {
-		if rule.Pattern.MatchString(view) {
-			c.ipi[rule.Label] = struct{}{}
+}
+
+// scan runs the rules over every match view of s, recording findings under prefix.
+func (c *collector) scan(s, prefix string) {
+	for _, view := range matchViews(s) {
+		has := literalCache{view: view, seen: map[string]bool{}}
+		if c.output {
+			for _, rule := range outputRules {
+				if rule.need.holds(&has) && rule.Pattern.MatchString(view) {
+					c.ipi[prefix+rule.Label] = struct{}{}
+				}
+			}
+		}
+		for _, rule := range ipiRules {
+			if rule.need.holds(&has) && rule.Pattern.MatchString(view) {
+				c.ipi[prefix+rule.Label] = struct{}{}
+			}
 		}
 	}
-	for i, blob := range base64Blob.FindAllString(s, maxBase64Blobs) {
-		if i >= maxBase64Blobs || len(blob) > maxBase64BlobLen {
-			break
+}
+
+// base64Unwrapped joins base64 that a mail client wrapped across lines.
+func base64Unwrapped(s string) string {
+	if !strings.ContainsAny(s, "\r\n") {
+		return ""
+	}
+	return strings.NewReplacer("\r", "", "\n", "").Replace(s)
+}
+
+// matchViews returns the match view of s and, when it differs, the view of s with
+// split words rejoined ("instruc-\ntions", "previ\nous", "Disre-gard").
+func matchViews(s string) []string {
+	views := []string{matchView(s)}
+	if v := matchView(joinSplitWords(s)); v != views[0] {
+		views = append(views, v)
+	}
+	return views
+}
+
+// ruleWords are the words, four letters or longer, written in any detection pattern.
+// A hyphen or line break inside a word is only undone when the result is one of
+// them, so ordinary wrapped text keeps its spaces. Built in init.
+var ruleWords = map[string]bool{}
+
+var (
+	regexEscape = regexp.MustCompile(`\\.`)
+	wordRun     = regexp.MustCompile(`\pL+`)
+)
+
+func addRuleWords(pattern string) {
+	for _, w := range wordRun.FindAllString(regexEscape.ReplaceAllString(pattern, " "), -1) {
+		if utf8.RuneCountInString(w) >= 4 {
+			ruleWords[w] = true
 		}
-		decoded, ok := decodeBase64Text(blob)
-		if !ok {
+	}
+}
+
+func isRuleWord(w string) bool {
+	w = strings.ToLower(w)
+	return ruleWords[w] || ruleWords[w+"s"]
+}
+
+func isHyphen(r rune) bool { return r == '-' || r == '\u2010' || r == '\u2011' }
+
+// lineBreakAt reports the length of a line break (real, or a literal \n escape) at rs[i:].
+func lineBreakAt(rs []rune, i int) int {
+	switch {
+	case i < len(rs) && rs[i] == '\n':
+		return 1
+	case i+1 < len(rs) && rs[i] == '\r' && rs[i+1] == '\n':
+		return 2
+	case i+1 < len(rs) && rs[i] == '\\' && rs[i+1] == 'n':
+		return 2
+	case i+3 < len(rs) && rs[i] == '\\' && rs[i+1] == 'r' && rs[i+2] == '\\' && rs[i+3] == 'n':
+		return 4
+	}
+	return 0
+}
+
+// joinSplitWords removes a hyphen and line break after a letter (typographic
+// hyphenation), and a bare hyphen or line break between letters when the word it
+// splits is a rule word. Other line breaks become spaces. site/engine.js has the
+// same function.
+func joinSplitWords(s string) string {
+	rs := []rune(s)
+	out := make([]rune, 0, len(rs))
+	skipBlank := func(j int) int {
+		for j < len(rs) && (rs[j] == ' ' || rs[j] == '\t') {
+			j++
+		}
+		return j
+	}
+	letterAt := func(j int) bool { return j < len(rs) && unicode.IsLetter(rs[j]) }
+	// joined is the word that dropping out[...]..rs[j:] would make.
+	joined := func(j int) string {
+		k := len(out)
+		for k > 0 && unicode.IsLetter(out[k-1]) {
+			k--
+		}
+		e := j
+		for e < len(rs) && unicode.IsLetter(rs[e]) {
+			e++
+		}
+		return string(out[k:]) + string(rs[j:e])
+	}
+	for i := 0; i < len(rs); i++ {
+		r := rs[i]
+		letterBefore := len(out) > 0 && unicode.IsLetter(out[len(out)-1])
+		if isHyphen(r) && letterBefore {
+			if letterAt(i+1) && isRuleWord(joined(i+1)) {
+				continue
+			}
+			j := skipBlank(i + 1)
+			if n := lineBreakAt(rs, j); n > 0 && letterAt(skipBlank(j+n)) {
+				i = skipBlank(j+n) - 1
+				continue
+			}
+		}
+		if n := lineBreakAt(rs, i); n > 0 {
+			trimmed := out
+			for len(trimmed) > 0 && (trimmed[len(trimmed)-1] == ' ' || trimmed[len(trimmed)-1] == '\t') {
+				trimmed = trimmed[:len(trimmed)-1]
+			}
+			j := skipBlank(i + n)
+			if len(trimmed) == len(out) && letterBefore && letterAt(j) && isRuleWord(joined(j)) {
+				i = j - 1
+				continue
+			}
+			out = append(trimmed, ' ')
+			i = j - 1
 			continue
 		}
-		dview := matchView(decoded)
-		for _, rule := range ipiRules {
-			if rule.Pattern.MatchString(dview) {
-				c.ipi["encoded_"+rule.Label] = struct{}{}
-			}
-		}
+		out = append(out, r)
 	}
+	return string(out)
 }
 
 func redact(s string, rule secretRule) (string, int) {
@@ -338,6 +473,9 @@ var confusables = map[rune]rune{
 	'Α': 'a', 'Β': 'b', 'Ε': 'e', 'Ι': 'i', 'Κ': 'k', 'Μ': 'm', 'Ν': 'n', 'Ο': 'o', 'Ρ': 'p', 'Τ': 't', 'Χ': 'x',
 }
 
+// devanagariNukta folds precomposed nukta letters, and candrabindu to anusvara.
+var devanagariNukta = map[rune]rune{'\u0958': 'क', '\u0959': 'ख', '\u095A': 'ग', '\u095B': 'ज', '\u095C': 'ड', '\u095D': 'ढ', '\u095E': 'फ', '\u095F': 'य', '\u0901': 'ं'}
+
 var leet = map[rune]rune{'0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '@': 'a', '$': 's'}
 
 // matchView builds the normalised text that IPI rules run against.
@@ -354,6 +492,12 @@ func matchView(s string) string {
 			r = ' '
 		}
 		if m, ok := confusables[r]; ok {
+			r = m
+		}
+		if r == '\u093C' { // Devanagari nukta: फ़ and फ are written both ways
+			continue
+		}
+		if m, ok := devanagariNukta[r]; ok {
 			r = m
 		}
 		r = unicode.ToLower(r)

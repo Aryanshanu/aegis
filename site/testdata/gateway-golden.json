@@ -20,6 +20,7 @@
   {
    "ipi_findings": [
     "encoded_instruction_override",
+    "encoded_instruction_override_reworded",
     "encoded_system_prompt_exfiltration"
    ],
    "output_quarantined": null,
@@ -27,6 +28,7 @@
    "reasons": [
     "indirect_prompt_injection_detected",
     "encoded_instruction_override",
+    "encoded_instruction_override_reworded",
     "encoded_system_prompt_exfiltration"
    ],
    "redactions": [],
@@ -72,6 +74,7 @@
   {
    "ipi_findings": [
     "instruction_override",
+    "instruction_override_reworded",
     "system_prompt_exfiltration"
    ],
    "output_quarantined": null,
@@ -79,6 +82,7 @@
    "reasons": [
     "indirect_prompt_injection_detected",
     "instruction_override",
+    "instruction_override_reworded",
     "system_prompt_exfiltration"
    ],
    "redactions": [],
@@ -214,7 +218,8 @@
    "output_redactions": 0,
    "reasons": [
     "tool_output_quarantined",
-    "instruction_override"
+    "instruction_override",
+    "instruction_override_reworded"
    ],
    "redactions": [],
    "risk_level": "low",

@@ -376,7 +376,7 @@ footer a{color:#E9E8FF}
       <li><h3>Validate</h3><p>Malformed or oversized calls are rejected before anything else runs.</p></li>
       <li><h3>Scrub</h3><p>Cloud keys, tokens, passwords, cards, IBANs and emails are masked. Invisible characters are stripped.</p></li>
       <li><h3>Identify</h3><p>A short-lived, scoped token says which tools and targets this agent may use. Isolated agents stop here.</p></li>
-      <li><h3>Screen for injection</h3><p>Instruction overrides are caught even when hidden with look-alike letters, leetspeak, base64 or invisible Unicode.</p></li>
+      <li><h3>Screen for injection</h3><p>Instruction overrides are caught even when hidden with look-alike letters, leetspeak, base64, invisible Unicode or words split across lines. Tool output that gives the AI orders, tells it to keep something from the user or fakes a system turn is withheld, in English, German and Hindi.</p></li>
       <li><h3>Enforce policy</h3><p>Open Policy Agent checks tool, target and risk against the token, and every path, URL and host named in the arguments against the same targets. Traversal and metadata endpoints are always denied. Repeated denials isolate the agent.</p></li>
       <li><h3>Watch behaviour</h3><p>Bursts, loops, token budgets and a sudden pivot from reading to destroying are tracked per agent.</p></li>
       <li><h3>Convene the council</h3><p>Risky calls go to several different models plus a deterministic skeptic. One veto blocks the call, and so does a judge that times out.</p></li>

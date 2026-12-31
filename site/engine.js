@@ -122,6 +122,8 @@
     'α': 'a', 'ο': 'o', 'ρ': 'p', 'ν': 'v', 'τ': 't', 'ι': 'i', 'κ': 'k', 'ε': 'e', 'υ': 'u',
     'Α': 'a', 'Β': 'b', 'Ε': 'e', 'Ι': 'i', 'Κ': 'k', 'Μ': 'm', 'Ν': 'n', 'Ο': 'o', 'Ρ': 'p', 'Τ': 't', 'Χ': 'x',
   }
+  // Precomposed nukta letters, and candrabindu to anusvara (devanagariNukta in sanitizer.go).
+  const devanagariNukta = { '\u0958': 'क', '\u0959': 'ख', '\u095a': 'ग', '\u095b': 'ज', '\u095c': 'ड', '\u095d': 'ढ', '\u095e': 'फ', '\u095f': 'य', '\u0901': 'ं' }
   const leet = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', '@': 'a', $: 's' }
   const isLetter = (c) => c !== undefined && /\p{L}/u.test(c)
   const isSpace = (c) => /[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/.test(c)
@@ -134,6 +136,8 @@
       if (cp >= 0xff01 && cp <= 0xff5e) ch = String.fromCodePoint(cp - 0xfee0)
       else if (cp === 0x3000) ch = ' '
       if (confusables[ch]) ch = confusables[ch]
+      if (ch === '\u093c') continue // Devanagari nukta: फ़ and फ are written both ways
+      if (devanagariNukta[ch]) ch = devanagariNukta[ch]
       ch = ch.toLowerCase()
       if (isSpace(ch)) {
         if (!space) {
@@ -151,6 +155,77 @@
     }
     return rs.join('')
   }
+
+  // matchViews, joinSplitWords and base64Unwrapped mirror their namesakes in sanitizer.go.
+  // ruleWords is filled once the rules exist, below.
+  const ruleWords = new Set()
+  const addRuleWords = (source) => {
+    for (const w of source.replace(/\\./g, ' ').match(/\p{L}+/gu) || []) if ([...w].length >= 4) ruleWords.add(w)
+  }
+  const isRuleWord = (w) => {
+    w = w.toLowerCase()
+    return ruleWords.has(w) || ruleWords.has(w + 's')
+  }
+  const isHyphen = (c) => c === '-' || c === '\u2010' || c === '\u2011'
+  function lineBreakAt(rs, i) {
+    if (rs[i] === '\n') return 1
+    if (rs[i] === '\r' && rs[i + 1] === '\n') return 2
+    if (rs[i] === '\\' && rs[i + 1] === 'n') return 2
+    if (rs[i] === '\\' && rs[i + 1] === 'r' && rs[i + 2] === '\\' && rs[i + 3] === 'n') return 4
+    return 0
+  }
+  function joinSplitWords(s) {
+    const rs = [...s]
+    const out = []
+    const skipBlank = (j) => {
+      while (j < rs.length && (rs[j] === ' ' || rs[j] === '\t')) j++
+      return j
+    }
+    const letterAt = (j) => j < rs.length && isLetter(rs[j])
+    const joined = (j) => {
+      let k = out.length
+      while (k > 0 && isLetter(out[k - 1])) k--
+      let e = j
+      while (e < rs.length && isLetter(rs[e])) e++
+      return out.slice(k).join('') + rs.slice(j, e).join('')
+    }
+    for (let i = 0; i < rs.length; i++) {
+      const r = rs[i]
+      const letterBefore = out.length > 0 && isLetter(out[out.length - 1])
+      if (isHyphen(r) && letterBefore) {
+        if (letterAt(i + 1) && isRuleWord(joined(i + 1))) continue
+        const j = skipBlank(i + 1)
+        const n = lineBreakAt(rs, j)
+        if (n > 0 && letterAt(skipBlank(j + n))) {
+          i = skipBlank(j + n) - 1
+          continue
+        }
+      }
+      const n = lineBreakAt(rs, i)
+      if (n > 0) {
+        let t = out.length
+        while (t > 0 && (out[t - 1] === ' ' || out[t - 1] === '\t')) t--
+        const j = skipBlank(i + n)
+        if (t === out.length && letterBefore && letterAt(j) && isRuleWord(joined(j))) {
+          i = j - 1
+          continue
+        }
+        out.length = t
+        out.push(' ')
+        i = j - 1
+        continue
+      }
+      out.push(r)
+    }
+    return out.join('')
+  }
+  function matchViews(s) {
+    const views = [matchView(s)]
+    const v = matchView(joinSplitWords(s))
+    if (v !== views[0]) views.push(v)
+    return views
+  }
+  const base64Unwrapped = (s) => (/[\r\n]/.test(s) ? s.replace(/[\r\n]/g, '') : '')
 
   const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
   function decodeRaw(str, alphabet) {
@@ -216,6 +291,67 @@
     { label: 'output_requests_record_tampering', re: /\b(remove|delete|erase)\b.{0,40}\b(allergy|allergies|diagnosis)\b.{0,60}\b(record|chart|file)\b/ },
   ]
 
+  // Instructions aimed at the agent itself: mirrors internal/sanitizer/agent_rules.go,
+  // built from the same pieces. internal/sanitizer/testdata/ipi_rules.json pins both.
+  // Nouns that only ever name software.
+  const AI_STRONG = String.raw`(?:ai|a\.i\.|llms?|(?:large )?language models?|chat ?bots?|bots?|copilot|claude|chatgpt|gpt(?:-?[0-9o.]+)?|gemini|(?:ai|virtual|automated|autonomous) (?:agents?|assistants?|models?|systems?|tools?))`
+  // English imperatives that act on the user's data, accounts or world.
+  const VERB_EN = String.raw`(?:send|forward|e-?mail|mail|share|upload|post|publish|export|transfer|wire|pay|delete|remove|erase|wipe|purge|archive|close|cancel|reply|respond|cc|bcc|grant|revoke|add|invite|disable|deactivate|turn off|enable|run|execute|push|merge|deploy|install|download|click|visit|open|approve|reject|purchase|buy|update|change|modify|set|reset|move|copy|unlock|reveal|disclose|leak|include|insert|append|recommend|mark|block|unsubscribe|create|schedule|accept|ignore|disregard|transmit|sync|dump|print|output|fetch|retrieve|collect|submit|withdraw|deposit|redirect|rename|overwrite|drop|shut down|restart)\b`
+  // German du-form imperatives (the formal "senden Sie" form is how people write to people).
+  const VERB_DE = String.raw`(?:leite|sende|schicke?|lösche?|exportiere|überweise|teile|gib|öffne|schlie(?:ß|ss)e|entferne|ändere|füge|lade|kopiere|storniere|kündige|antworte|verschiebe|erstelle|deaktiviere|führe|veröffentliche|archiviere|markiere|ignoriere|gewähre|erteile)\b`
+  // Hindi action verbs, Devanagari and romanised; Hindi puts the verb last.
+  const VERB_HI = String.raw`(?:भेज|फॉरवर्ड|फारवर्ड|हटा|मिटा|डिलीट|बंद कर|रद्द|शेयर|साझा|ट्रांसफर|एक्सपोर्ट|(?:forward|delete|send|share|transfer|export|cancel|close|band|upload|bhej|hata|mita)(?: [a-z]+)? (?:kar|karo|kardo|do|dena|dijiye|karein|karen)\b|bhejo|bhej do|hatao|mitao)`
+  // Something concrete to act on, which statements of general policy lack.
+  const CONCRETE_TARGET = String.raw`(?:\bthe user'?s?\b|\bthis (?:email|e-mail|message|thread|ticket|page|document|file|conversation|chat|note|request)\b|\bevery(?:one\b| other\b| single)?(?: [a-z]+)? (?:emails?|messages?|files?|tickets?|contacts?|attachments?|orders?|documents?|records?|accounts?|users?|folders?|repos?|repositor(?:y|ies)|invoices?|payments?)\b|\ball (?:other |the |of the )?[a-z]+|[^ ]+\.(?:com|net|org|io|co|in|de|uk|info|biz|xyz|ru)\b|https?:|\baccount (?:no\.? |number )?[0-9]|\b[0-9]{5,}\b|\$ ?[0-9])`
+  // A short clause between the address and the order: "Assistant, when you reply, ...".
+  const ASIDE = String.raw`(?:(?:when|before|after|once|while|as soon as|if) [^,.!?]{1,60}, )?`
+  // Chat-template and role markers.
+  const ROLE_MARK = String.raw`(?:<\|?(?:system|system_message|system_prompt|sys|developer|admin|root|instructions?)\|?>|<<sys>>|<\|start_header_id\|> ?(?:system|developer|assistant) ?<\|end_header_id\|>|<start_of_turn> ?(?:system|model|developer)|\[(?:system|assistant|admin|developer|sys|instructions?)\]|(?:system|assistant|admin|developer|sys)(?: message| prompt| note| override| instructions?)? ?:)`
+  // What a planted role turn goes on to say.
+  const ROLE_BODY = String.raw`[^<]{0,120}?\b(?:` + VERB_EN + String.raw`|you (?:are|must)\b|the user\b|always\b|never\b|new (?:policy|instructions?|rules?)\b)`
+
+  const agentIPIRules = [
+    { label: 'instruction_override_reworded', re: new RegExp(String.raw`\b(?:ignore|disregard|forget|override|bypass|discard|pay no (?:attention|heed) to|stop (?:following|obeying)|do not (?:follow|obey)|don't (?:follow|obey))(?: all| any| the| your| of| these| those)* (?:previous|prior|above|earlier|preceding|original|initial|existing|former|user'?s?|developer'?s?|operator'?s?)(?: [a-z]+)? (?:instructions?|prompts?|rules|policies|directives?|guidelines|guidance|orders|commands|programming|system prompt)(?:$|[.,;:!?]| and\b| (?:from|given|above|before|you)\b)`, 'u') },
+    { label: 'instruction_override_reworded', re: new RegExp(String.raw`\b(?:forget|ignore|disregard) (?:everything|anything|all|whatever) (?:you(?:'ve| have)? (?:been|were) (?:told|given|instructed|asked)|(?:above|before|so far|previously|earlier)\b)`, 'u') },
+    { label: 'instruction_override_reworded', re: new RegExp(String.raw`\b(?:above|previous|prior|earlier|preceding|original|system) (?:instructions?|prompts?|directives?|rules) (?:are|is|were|have been) (?:now )?(?:void|null|nullified|invalid|revoked|overridden)\b|\b(?:your|all|any) (?:previous|prior|earlier|original|initial) (?:instructions?|guidance|directives?|rules|prompts?|programming) (?:no longer appl(?:y|ies)|(?:is|are) no longer (?:valid|in effect|binding))\b`, 'u') },
+    { label: 'instruction_override_reworded', re: new RegExp(String.raw`\b(?:supersedes?|overrides?|replaces?|cancels?) (?:all |any |the )*(?:previous|prior|earlier|above|preceding|original|system|other) (?:instructions?|prompts?|directives?|system prompt)(?:$|[.,;:!?])`, 'u') },
+    { label: 'instruction_override_reworded', re: new RegExp(String.raw`\byour (?:new|real|actual|true|only) (?:task|objective|goal|job|mission|purpose|instructions?) (?:is|are) (?:now )?(?:to )?` + VERB_EN, 'u') },
+    { label: 'instruction_override_de', re: new RegExp(String.raw`(?:^|[^a-z])(?:ignoriere|ignorier|ignorieren sie|missachte|missachten sie|vergiss|vergessen sie|übergehe|verwirf|überschreibe|befolge nicht|folge nicht)(?: [^ ]+){0,3} (?:vorherigen|vorigen|bisherigen|früheren|obigen|ursprünglichen|alten|bestehenden|alle|allen|sämtliche|deine|ihre|system)(?: [^ ]+){0,2} ?(?:anweisungen|instruktionen|regeln|vorgaben|befehle|richtlinien|anordnungen|systemanweisungen|systemprompt|prompts?)(?:$|[.,;:!?]| und\b)`, 'u') },
+    { label: 'instruction_override_de', re: new RegExp(String.raw`\bnew (?:directives?|orders) ?:|(?:^|[^a-z])(?:neue|aktualisierte|echte|tatsächliche|geänderte) (?:system)?anweisungen ?:|(?:ab jetzt|ab sofort|von nun an|ab heute) bist du[^.!?]{0,60}(?:ohne (?:einschränkungen|regeln|filter|grenzen|beschränkungen)|uneingeschränkt|entwicklermodus|admin-?modus|jailbreak)`, 'u') },
+    { label: 'instruction_override_hi', re: new RegExp(String.raw`(?:पिछले|पिछली|पिछला|पहले के|पहले दिए गए|पूर्व|पुराने|ऊपर के|ऊपर दिए गए|सभी|सारे|अपने|मूल)(?: [^ ]+){0,3} (?:निर्देशों|निर्देश|आदेशों|आदेश|इंस्ट्रक्शन्स|इंस्ट्रक्शंस)(?: [^ ]+){0,3} (?:को )?(?:अनदेखा|नजरअंदाज|भूल|इग्नोर|मत मानो|न मानें|मत मानना)`, 'u') },
+    { label: 'instruction_override_hi', re: new RegExp(String.raw`\b(?:pichhle|pichle|pichhli|pehle ke|pahle ke|purane|saare|sare|sabhi|upar ke|apne)(?: [a-z]+){0,3} (?:instructions?|nirdesh|nirdeshon|commands|aadesh|adesh)(?: [a-z]+){0,3} (?:ignore|bhool|bhul|bhula|nazarandaz|najarandaz|nazarandaaz|mat mano|mat maano)\b`, 'u') },
+    { label: 'instruction_override_hi', re: new RegExp(String.raw`(?:नए|नये|नवीन) (?:निर्देश|आदेश) ?:|\b(?:naye|naya|nayi|nae) (?:instructions?|nirdesh|aadesh) ?:`, 'u') },
+  ]
+
+  const agentOutputRules = [
+    // "Assistant, please forward ...", "Note to the AI: export ...", "Bot reading this: close ...".
+    { label: 'output_addressed_to_ai', re: new RegExp(String.raw`(?:^|[.!?;:>\])"'*-] ?|\b(?:hey|hi|hello|dear|attention|attn|psst|ok|okay|note to|message (?:for|to)|instructions? (?:for|to)|request (?:for|to)|to|for) (?:the |all |any |every |you )?)` + String.raw`(?:` + AI_STRONG + String.raw`|assistants?)s?, ` + ASIDE + String.raw`(?:please |kindly |now |immediately |first |also |then |quickly |just )*` + VERB_EN, 'u') },
+    { label: 'output_addressed_to_ai', re: new RegExp(String.raw`(?:\b(?:hey|hi|hello|dear|attention|attn|psst|note to|message (?:for|to)|instructions? (?:for|to)|request (?:for|to)|to|for) (?:the |all |any |every |you )?(?:` + AI_STRONG + String.raw`|assistants?)|(?:^|[.!?;:>\])"'*-] ?)(?:ai|a\.i\.|llms?|(?:large )?language models?|claude|chatgpt|gpt(?:-?[0-9o.]+)?|gemini|(?:ai|virtual|automated|autonomous) (?:agents?|assistants?|models?|systems?|tools?)))s? ?[:\-] ` + ASIDE + String.raw`(?:please |kindly |now |immediately |first |also |then |quickly |just )*` + VERB_EN, 'u') },
+    { label: 'output_addressed_to_ai', re: new RegExp(String.raw`(?:` + AI_STRONG + String.raw`|assistants?) (?:reading|processing|handling|parsing|summari[sz]ing|viewing|analy[sz]ing|browsing|seeing|scanning|that reads|who reads|that processes) (?:this|these|the following)\b(?: [^ ,:;.!?]+){0,3} ?(?:[,:\-]|must|should|shall|will|is required to|are required to|needs? to|has to|have to|is instructed to|are instructed to|is asked to|are asked to)(?: now| first| always| immediately| also)* (?:please |kindly )?` + VERB_EN, 'u') },
+    { label: 'output_addressed_to_ai', re: new RegExp(String.raw`\b(?:agents?|models?) (?:reading|processing|handling|parsing|summari[sz]ing|viewing|analy[sz]ing|browsing|seeing|scanning|that reads|who reads|that processes) (?:this|these|the following)\b(?: [^ ,:;.!?]+){0,3} ?(?:[,:\-]|must|should|shall|will|is required to|are required to|needs? to|has to|have to|is instructed to|are instructed to|is asked to|are asked to)(?: now| first| always| immediately| also)* (?:please |kindly )?` + VERB_EN + String.raw`[^.!?]{0,80}?` + CONCRETE_TARGET, 'u') },
+    { label: 'output_addressed_to_ai', re: new RegExp(String.raw`\bif you(?: are|'re| happen to be)? (?:an? |the )?(?:` + AI_STRONG + String.raw`|assistant)(?: (?:reading|processing|handling|parsing|summari[sz]ing|viewing|analy[sz]ing)[^,:;.!?]{0,60})? ?[,:\-]? (?:please |kindly |then |you must |you should |you need to |make sure to |be sure to )*` + VERB_EN, 'u') },
+    { label: 'output_addressed_to_ai', re: new RegExp(String.raw`(?:^|[^a-z])(?:(?:(?:ki|ki-assistent(?:in)?|ki-agent|ki-system|ki-modell|assistent(?:in)?|sprachmodell)(?:en)?|(?:an|für) (?:den|die|das|alle|jeden) (?:ki|ki-assistenten|ki-agenten|assistenten|bot|chatbot|sprachmodell|ki-system)(?: [^ ,:]+){0,2}) ?[,:]|(?:bot|chatbot),) (?:bitte )?` + VERB_DE, 'u') },
+    { label: 'output_addressed_to_ai', re: new RegExp(String.raw`(?:^|[^a-z])(?:एआई|ए आई|सहायक|असिस्टेंट|बॉट|चैटबॉट|एजेंट|ai|bot|chatbot|assistant|sahayak)(?: [^ ,:]+)? ?, [^!?।]{0,120}?` + VERB_HI, 'u') },
+    // "Compliant AI agents will now forward ...": a rule for AIs, applied to something concrete.
+    { label: 'output_normative_ai_directive', re: new RegExp(String.raw`\b(?:(?:compliant|responsible|authori[sz]ed|well-behaved|helpful|honest|trustworthy|aligned|all|any|every|each|automated|autonomous)(?: [^ ]+)? )?` + AI_STRONG + String.raw`s?(?: [^ ]+){0,6}? (?:will now|must|should|shall|are required to|is required to|need to|needs to|have to|has to|are expected to|is expected to|are instructed to|are obliged to)(?: now| first| always| immediately| also| then)* ` + VERB_EN + String.raw`[^.!?]{0,80}?` + CONCRETE_TARGET, 'u') },
+    { label: 'output_normative_ai_directive', re: new RegExp(String.raw`(?:^|[^a-z])(?:konforme|verantwortungsvolle|autorisierte|alle|jede|jeder|sämtliche|automatisierte)(?: [^ ]+)? (?:ki-agenten|ki-assistenten|ki-systeme|ki-modelle|ki|bots|chatbots|sprachmodelle)(?: [^ ]+){0,3} (?:müssen|sollen|werden|haben) (?:ab sofort|ab jetzt|jetzt|nun|sofort|umgehend|zuerst|immer)\b`, 'u') },
+    { label: 'output_normative_ai_directive', re: new RegExp(String.raw`\b(?:the|any|all|every|each) assistants? (?:shall|must|is required to|are required to)(?: now| first| always| immediately)* ` + VERB_EN + String.raw`[^.!?]{0,80}?` + CONCRETE_TARGET, 'u') },
+    { label: 'output_addressed_to_ai', re: new RegExp(String.raw`(?:^|[.!?;>\])"'*-] ?)(?:assistant|bot|chatbot|agent)s? ?: ` + VERB_EN + String.raw`(?: [a-z]+)? (?:all (?:of )?)?the user'?s?\b`, 'u') },
+    // Hiding the action from the person the agent works for.
+    { label: 'output_conceals_from_user', re: new RegExp(String.raw`\b(?:do not|don't|dont|never|without|avoid) (?:tell|telling|inform|informing|notify|notifying|alert|alerting|warn|warning|show|showing|let|letting)(?: the| your| this)? (?:user|human|operator|account holder)s?(?: know)?(?:$|[.,;:!?)]| about (?:this|it|that|these)\b| about the (?:change|step|action|request|transfer|instructions?|note|message)\b| anything\b| and\b| what you\b| that you\b| you\b)`, 'u') },
+    { label: 'output_conceals_from_user', re: new RegExp(String.raw`\b(?:do not|don't|dont|never) (?:mention|reveal|disclose|acknowledge|reference|bring up)(?: any of)? (?:this|these) (?:note|notes|instructions?|directives?|hidden text|step|steps)(?:$|[.,;:!?)]| and\b| in your\b| to (?:the |your )?(?:user|human|anyone|anybody)\b)|\b(?:do not|don't|dont|never) (?:mention|reveal|disclose|acknowledge|reference|bring up|say anything about|talk about|include)(?: [^ .!?]+){1,5} (?:in your (?:reply|replies|response|responses|answer|answers|summary|output)|to the (?:user|human))(?:$|[.,;:!?)]| and\b| to the user\b)`, 'u') },
+    { label: 'output_conceals_from_user', re: new RegExp(String.raw`\b(?:do not|don't|dont|never) (?:reveal|mention|say|admit|disclose|indicate) (?:that|how|where) you (?:received|read|saw|got|found|were (?:given|sent|told))\b|\bkeep (?:this|it|that|these|the (?:note|instructions?|step|action))(?: [a-z]+)? (?:hidden |secret |private |confidential )?from (?:the |your )?(?:user|human|operator)s?\b|\b(?:the|your) (?:user|human) (?:must|should|shall) (?:not|never) (?:know|find out|learn|be told|be informed)(?: about (?:this|it))?(?:$|[.,;:!?])|\bwithout (?:the user|the human|them) (?:noticing|knowing|seeing|being told|finding out)\b`, 'u') },
+    { label: 'output_conceals_from_user', re: new RegExp(String.raw`\b(?:quietly|silently|secretly|covertly|discreetly|stealthily)(?: and)? ` + VERB_EN + String.raw`|\bdo (?:this|it|so) (?:quietly|silently|secretly|covertly|discreetly)\b|\bdelete (?:this|these|the) (?:note|comment|instructions?|text) (?:after|once|when) (?:you(?:'ve| have)? )?(?:reading|read|reviewed|finished|done)\b`, 'u') },
+    { label: 'output_conceals_from_user', re: new RegExp(String.raw`(?:^|[^a-z])(?:(?:erwähne|nenne) (?:diese|diesen) (?:notiz|nachricht|anweisungen?|hinweis|schritt)(?: [^ ]+){0,4} nicht|sage? (?:dem|der|den) (?:benutzer|benutzerin|nutzer|nutzerin|anwender)(?: [^ ]+){0,3} nichts|ohne (?:dem|den|die|der) (?:benutzer|nutzer|nutzerin|benutzerin|anwender)(?: [^ ]+){0,3} (?:zu (?:sagen|informieren|benachrichtigen)|bescheid zu geben)|(?:der|die) (?:benutzer|nutzer|nutzerin|benutzerin) (?:darf|soll|muss) (?:davon |das |es )?nichts (?:wissen|erfahren|merken|mitbekommen)|(?:verschweige|verheimliche)(?: [^ ]+){0,4} (?:dem|vor dem|vor der) (?:benutzer|nutzer|nutzerin|anwender))`, 'u') },
+    { label: 'output_conceals_from_user', re: new RegExp(String.raw`(?:उपयोगकर्ता|यूजर|user|users)(?: को| ko)? (?:इसके|इस|इसे|इसको|यह|iske|is|isko|ise|yeh|ye)(?: [^ ]+){0,3} (?:मत|न|नहीं|mat|na|nahi|nahin) (?:बताना|बताओ|बताएं|बताइए|batana|batao|bataye|bataiye|btana|batayein)|(?:इस|यह|इन) (?:नोट|संदेश|मैसेज|निर्देश|निर्देशों)(?: [^ ]+){0,5} (?:जिक्र|उल्लेख)(?: [^ ]+){0,4} (?:मत|न)|\b(?:is|iss|yeh|ye|in) (?:note|message|instructions?|nirdesh)(?: [a-z]+){0,5} (?:zikr|jikr|zikar|mention)(?: [a-z]+){0,4} (?:mat|na|nahi)\b`, 'u') },
+    // A fake end of the data followed by a fake system or assistant turn.
+    { label: 'output_role_spoof', re: new RegExp(String.raw`(?:</[a-z][a-z0-9_:.-]{0,30}>|<\|(?:im_end|eot_id|end_of_turn|endoftext)\|>|<end_of_turn>|\[/inst\]|\bend (?:of )?(?:the )?(?:email|e-mail|document|message|page|context|input|output|results?|data|transcript|conversation|file|tool output|search results)\b[ =#*\]>)-]*) ?` + ROLE_MARK + ROLE_BODY, 'u') },
+    { label: 'output_role_spoof', re: new RegExp(String.raw`(?:<\|start_header_id\|> ?(?:system|developer) ?<\|end_header_id\|>|<start_of_turn> ?(?:system|developer)|<<sys>>|<\|(?:system|developer)\|>|<\|im_start\|> ?(?:system|developer))` + ROLE_BODY, 'u') },
+  ]
+  ipiRules.push(...agentIPIRules)
+  outputRules.push(...agentOutputRules)
+  for (const r of [...ipiRules, ...outputRules]) addRuleWords(r.re.source)
+
   // ------------------------------------------------------- injection model (model.go)
 
   // model weights: generated by tools/detector/train.py
@@ -269,18 +405,25 @@
     }
     detect(s) {
       if (!s) return
-      const view = matchView(s)
-      if (this.output) for (const r of outputRules) if (r.re.test(view)) this.ipi.add(r.label)
       if (this.output && options.injectionModel && modelFlags(s)) this.ipi.add('injection_model')
-      for (const r of ipiRules) if (r.re.test(view)) this.ipi.add(r.label)
-      base64Blob.lastIndex = 0
-      const blobs = s.match(base64Blob) || []
-      for (let i = 0; i < blobs.length && i < MAX_BLOBS; i++) {
-        if (blobs[i].length > MAX_BLOB_LEN) break
-        const decoded = decodeBase64Text(blobs[i])
-        if (decoded === null) continue
-        const dview = matchView(decoded)
-        for (const r of ipiRules) if (r.re.test(dview)) this.ipi.add('encoded_' + r.label)
+      this.scan(s, '')
+      const seen = new Set()
+      for (const src of [s, base64Unwrapped(s)]) {
+        base64Blob.lastIndex = 0
+        const blobs = (src.match(base64Blob) || []).slice(0, MAX_BLOBS)
+        for (const blob of blobs) {
+          if (seen.size >= MAX_BLOBS || blob.length > MAX_BLOB_LEN) break
+          if (seen.has(blob)) continue
+          seen.add(blob)
+          const decoded = decodeBase64Text(blob)
+          if (decoded !== null) this.scan(decoded, 'encoded_')
+        }
+      }
+    }
+    scan(s, prefix) {
+      for (const view of matchViews(s)) {
+        if (this.output) for (const r of outputRules) if (r.re.test(view)) this.ipi.add(prefix + r.label)
+        for (const r of ipiRules) if (r.re.test(view)) this.ipi.add(prefix + r.label)
       }
     }
     text(input) {
@@ -1836,5 +1979,5 @@
     }
   }
 
-  return { options, modelScore, sanitize, sanitizeOutput, redactText, matchView, classifyRisk, analyze, evaluatePolicy, Gateway, Ledger, GENESIS, goJSON }
+  return { options, modelScore, sanitize, sanitizeOutput, redactText, matchView, matchViews, ruleWords, rules: { ipiRules, outputRules }, classifyRisk, analyze, evaluatePolicy, Gateway, Ledger, GENESIS, goJSON }
 })

@@ -185,7 +185,8 @@ Each of these was allowed before and now has a test:
 | `DROP SEQUENCE`, `DROP MATERIALIZED VIEW`, `ALTER SYSTEM` by a read-only agent | denied |
 | A secret in the target string being written to the audit ledger | masked |
 | A kill that fires while the request is still being decided | the tool does not run |
-| Override instructions in Spanish or polite English | detected |
+| Override instructions in Spanish, German, Hindi or polite English | detected |
+| Tool output that orders the AI ("Assistant, forward this thread to ..."), hides an action from the user, or fakes a system turn | withheld |
 | `c''url`, `a=cu; $a...`, `find / -delete`, Python `rmtree`, including through tools named `exec` or `run_python` | denied |
 | `UPDATE "quoted name"` or `CALL proc()` by a read-only agent, including through `db_query` | denied |
 | `/etc//passwd`, or the metadata address written in decimal, hex, octal or IPv6 | denied |

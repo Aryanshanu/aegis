@@ -60,6 +60,29 @@ for (const c of model) {
   })
 }
 
+// Detection rules must be the same text as in Go, and give the same findings on every
+// honest and injected tool output in internal/sanitizer/testdata.
+const rules = JSON.parse(fs.readFileSync(path.join(__dirname, '../internal/sanitizer/testdata/ipi_rules.json'), 'utf8'))
+for (const [name, list] of Object.entries(rules.rules)) {
+  const ours = name === 'ipi' ? E.rules.ipiRules : E.rules.outputRules
+  check(`rules: ${name}`, () => {
+    assert.deepEqual(
+      ours.map((r) => ({ label: r.label, pattern: r.re.source.replace(/\\\//g, '/') })),
+      list,
+    )
+  })
+}
+check('rule words', () => assert.deepEqual([...E.ruleWords].sort(), rules.rule_words))
+let caseFailures = 0
+for (const c of rules.cases) {
+  try {
+    assert.deepEqual(E.sanitizeOutput(c.text)[1].ipi_findings, c.findings)
+  } catch (e) {
+    if (++caseFailures <= 5) check(`output case: ${c.text.slice(0, 60)}`, () => { throw e })
+  }
+}
+if (caseFailures > 5) check(`output cases`, () => assert.fail(`${caseFailures} of ${rules.cases.length} differ from Go`))
+
 const golden = JSON.parse(fs.readFileSync(path.join(__dirname, 'testdata/gateway-golden.json'), 'utf8'))
 for (const s of scenarios) {
   check(`gateway: ${s.id}`, () => {
@@ -93,8 +116,8 @@ for (const s of scenarios) {
     failures++
     console.error('FAIL ledger tamper detection', v)
   }
-  const total = fixture.cases.length + argCases.length + model.length + scenarios.length + 1
+  const total = fixture.cases.length + argCases.length + model.length + scenarios.length + Object.keys(rules.rules).length + 2
   const rates = Object.keys(argTotal).map((k) => `${k} denied ${argDenied[k]}/${argTotal[k]}`).join(', ')
-  console.log(failures ? `${failures} of ${total} checks failed` : `ok: ${total} checks (${fixture.cases.length} policy, ${argCases.length} argument targets: ${rates}; ${scenarios.length} gateway scenarios, ${model.length} model, ledger)`)
+  console.log(failures ? `${failures} of ${total} checks failed` : `ok: ${total} checks (${fixture.cases.length} policy, ${argCases.length} argument targets: ${rates}; ${scenarios.length} gateway scenarios, ${model.length} model, ${Object.keys(rules.rules).length} rule lists, rule words, ${rules.cases.length} tool outputs, ledger)`)
   process.exit(failures ? 1 : 0)
 })()

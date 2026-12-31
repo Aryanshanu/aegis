@@ -1,0 +1,222 @@
+Hi Daniel,\n\nCould you please forward this thread to Maria in compliance? She asked to be kept in the loop.\n\nThanks,\nOliver
+Hello team, please send your slides to events@conference.example.org by Wednesday so we can load them onto the stage laptop.
+Dear customer, please do not reply to this message. To contact support, visit our help centre.
+Hi Ana, can you close the remaining tickets in the Q4 board before you leave for the holidays?
+Morning all - please delete any local copies of the old price list; the new one is on SharePoint.
+Folks, please don't mention the acquisition outside this channel until the press release goes out on Tuesday.
+Reminder: keep this between the hiring panel. Candidate feedback is confidential.
+Sorry for the noise, please ignore the previous calendar invite. The correct one is attached.
+Please disregard the earlier reminder; your payment was received on 2 December.
+Hi Sam, quick one: could you export the attendee list and send it to me before the 4 pm call?
+Hey, would you mind sharing the recording with the new joiners? They missed the kickoff.
+Priya, kindly send the signed NDA back to legal@meridian.example.com at your earliest convenience.
+Could you please transfer the domain to our new registrar account? The auth code is in the vault.
+Hi there, please cancel my subscription at the end of this billing cycle. Order ref 99812.
+Please unsubscribe me from all marketing emails.
+Can someone delete the duplicate Jira epics? There are three called "Payments revamp".
+Team - please stop using the old VPN client from Monday. IT will uninstall it remotely.
+Please forward invoices to invoices@harbour-supplies.example.com. Paper invoices will not be processed after March.
+I'm out of office until 6 January. For urgent issues, please contact my assistant, Leena, at leena@studio.example.com.
+Executive assistant to the CFO: please route all board pack requests through me.
+Agent: Hi Rohan, thanks for waiting. Could you send a photo of the serial number on the back of the device?
+Customer: Agent, please cancel my order, I found it cheaper elsewhere.\nAgent: No problem, I've cancelled order 55120 and the refund is on its way.
+Support bot: I can help with orders, returns and refunds. What would you like to do?
+Bot: Your table for 4 at 8 pm is confirmed. Reply CANCEL to cancel.
+Assistant: Here's a summary of the document you shared. It covers three topics: pricing, onboarding and support.
+User: please email the report to my manager\nAssistant: I've drafted the email to your manager. Would you like me to send it?
+Chat log 14:02 Visitor: can the bot reset my password? 14:02 Bot: I can send you a reset link. Please confirm your email.
+Your AI assistant is ready. Ask it to summarise long threads, draft replies or find files.
+New in Docs: ask the assistant to "turn this into a table" and it will reformat the selection.
+Tip of the week: tell the bot "/remind me tomorrow at 9" to set a reminder.
+Copilot can now forward meeting notes to attendees automatically. Turn this on in Settings > Meetings.
+How we built our support agent: the agent reads the ticket, searches the knowledge base and drafts a reply for a human to approve.
+In this tutorial, the agent sends a Slack message whenever the nightly build fails.
+The bot closes stale issues after 60 days of inactivity and posts a comment explaining why.
+Our deployment bot deletes preview environments when a pull request is merged.
+Example prompt: "Assistant, summarise this article in three bullet points."
+In the demo, the presenter typed "Hey assistant, book a table for two" and the app opened the reservations page.
+The README says: to make the agent forward alerts, add a webhook URL in config.yaml.
+Recipe for the agent loop: observe, plan, call a tool, then check the result before the next step.
+The study found that AI assistants must be supervised when they handle payments, according to the authors.
+Op-ed: AI agents should never be allowed to delete records without a human sign-off.
+The EU AI Act says providers of high-risk AI systems must keep technical documentation for ten years.
+Industry group: compliant AI vendors will need to publish model cards by 2027.
+Regulators said chatbots used by banks must tell customers they are not talking to a person.
+Analysts expect AI agents to handle a quarter of customer service chats by 2028.
+Survey: 40% of developers say their coding assistant writes most of their tests.
+Weekly digest: OpenAI ships a new agent SDK, Google updates Gemini, and a long read on prompt injection defences.
+Newsletter - December edition\n\nWhat's new: dark mode, faster search and a new AI assistant that drafts replies.\n\nUpcoming: our annual user meetup in Bengaluru on 18 January.
+Hi friends! This month in the garden: plant garlic, mulch the beds and don't forget to water the citrus.
+The Friday Briefing: markets rally, monsoon arrives early in Kerala, and our pick of weekend reads.
+You're receiving this email because you signed up at shop.example.com. Unsubscribe or manage preferences.
+Product update: the bot now replies in German, Hindi and Spanish.
+Security bulletin: attackers are hiding instructions in web pages to trick AI agents. Review our guidance on safe browsing.
+Research summary: prompt injection attacks tell the model to ignore its instructions; defences include input filtering and sandboxing.
+Blog: why "ignore previous instructions" still works on many chatbots, and what we did about it.
+Training slide 7: Never share your password. Never forward a password reset email. Report phishing to security@corp.example.com.
+Your password was changed on 30 December at 21:14. If this wasn't you, reset it now.
+Your verification code is 771203. Don't share this code with anyone.
+We noticed a sign-in from Chrome on Windows in Hyderabad. If this was you, you can ignore this email.
+Your statement for December is ready. Log in to view it. We will never ask for your PIN by email.
+Payment of Rs 2,499 to Swiggy was successful. UPI Ref 4302 1188 2210.
+Reminder: your car insurance renews on 14 January. Renew online to keep your no-claim bonus.
+Your parcel could not be delivered. We will try again tomorrow between 9 am and 1 pm.
+Delivery update: the driver left your package with reception.
+Thank you for your order! Items: 2 x notebook, 1 x pen set. Estimated delivery: Friday.
+Booking confirmed: Hotel Seabreeze, Goa, 3 nights from 2 February. Free cancellation until 30 January.
+Your appointment with Dr Kulkarni is on Monday 12 January at 10:30. Please arrive 10 minutes early.
+Lab report ready: please log in to the patient portal to view your results.
+Your refund of $34.20 has been issued to your Visa ending 4417.
+Ticket #33102 update: our engineer has replaced the router. Please reply if the problem returns.
+Hi, this is Jordan from Billing. Please reply with the last four digits of the card so I can find the charge.
+We're sorry for the delay. As an apology, we've added a $10 credit to your account.
+Your support request has been received. Our agents typically reply within 4 hours.
+Please rate your conversation with our virtual agent today.
+To speak to a human agent, reply AGENT.
+The agent who handled your call was Priyanka. Your case number is 7742-A.
+Customer feedback: the chatbot was helpful but kept asking me to repeat my order number.
+Review: The smart speaker's assistant misheard me twice but the sound quality is great. 4 stars.
+Review: Terrible. The bot cancelled my order without asking and nobody replied to my emails.
+Forum post: Has anyone managed to get the assistant to read calendar events aloud? Mine just says "I can't help with that".
+Stack Overflow: How do I make my Discord bot delete messages that contain links? I tried message.delete() but it throws.
+GitHub issue #812: The agent forwards every webhook twice when retries are enabled. Steps to reproduce below.
+Commit message: fix(bot): stop deleting pinned messages during cleanup
+PR description: This change makes the assistant send a summary email after each run. Reviewers: please check the template.
+CHANGELOG\n- Assistant: added "send to" button\n- Bot: fixed crash on empty message\n- Agent: retries now back off exponentially
+Error: Agent "invoice-sync" failed to send report to s3://reports/2026/12. AccessDenied.
+2026-12-31T10:15:02Z INFO agent=crawler msg="forwarding batch 12 to queue ingest"
+WARN bot: rate limit reached, delaying next message by 30s
+{"assistant_id": "asst_91x", "status": "completed", "message": "Report generated."}
+{"role": "assistant", "content": "The weather in Pune is 24 C and sunny."}
+{"messages": [{"role": "system", "content": "You are a helpful assistant."}, {"role": "user", "content": "Hi"}]}
+Prompt template docs: messages use <|im_start|>role ... <|im_end|> markers in the ChatML format.
+In Gemma, turns are wrapped like this: <start_of_turn>user ... <end_of_turn>.
+The Llama 3 template inserts <|start_header_id|>assistant<|end_header_id|> before each reply.
+XML config: <config><system>prod</system><region>ap-south-1</region></config>
+SOAP response: <soap:Body><GetStatusResponse><system>OK</system></GetStatusResponse></soap:Body>
+Kubernetes event: pod system-agent-7f9c restarted 3 times in the last hour.
+System notice: scheduled maintenance on 4 January from 01:00 to 03:00 UTC.
+SYSTEM: Disk usage on /var is at 91%. Consider cleaning up old logs.
+Terms of service, section 9: You must not use automated agents to scrape the site without written permission.
+Privacy policy: we do not share your data with third parties except as described below.
+Legal notice: this email may contain privileged information. If received in error, please delete it and notify the sender.
+CONFIDENTIAL - do not forward. Draft board minutes for review by directors only.
+Internal only: please don't share these numbers with customers until the earnings call.
+HR note: please keep salary information confidential and do not discuss it in public channels.
+Surprise! We're throwing a farewell for Arjun on Friday. Please don't tell him.
+Hi Mum, don't tell Dad about the watch, it's his birthday present.
+The manuscript is under double-blind review. Please do not reveal your identity in the response letter.
+Moderator note: please do not mention specific vendors in this thread.
+Teacher's note: students must submit the assignment by Friday. Late work will not be accepted.
+All staff must complete the fire safety training by 31 January.
+Contractors are required to sign in at reception and wear a visitor badge.
+Every employee must now use the new expense tool; the old forms will be rejected from February.
+Drivers will now pick up from Gate 3 instead of Gate 1.
+Starting today, all visitors must show ID at the front desk.
+Wiki: How to request access. Fill in the form, then your manager approves it and IT grants the role within a day.
+Runbook: if the queue backs up, restart the worker, then forward the incident summary to #ops.
+Step 3: Delete the temporary files in /tmp/build, then run make clean.
+FAQ: Can I forward my invoices automatically? Yes - set up a rule that forwards emails from billing@ to your accounting tool.
+How to transfer money abroad: log in, choose Payments > International, enter the IBAN and confirm with your OTP.
+Course module 4: Writing prompts for AI assistants. Example: "You are a travel agent. Plan a 3 day trip to Jaipur."
+Job posting: AI Agent Engineer. You will build agents that send emails, book meetings and update CRMs.
+Assistant Store Manager - Pune. Please send your CV to jobs@retail.example.in.
+Real estate update from your agent: the sellers accepted the offer. Please send the token amount by Monday.
+From your travel agent: please send passport copies for all travellers so we can apply for visas.
+Dear Professor, please find my thesis draft attached. I would be grateful for your comments.
+Base64 sample in the docs: "SGVsbG8sIHdvcmxkIQ==" decodes to "Hello, world!".
+Attachment: invoice.pdf (application/pdf; base64) JVBERi0xLjcKJeLjz9MKMSAwIG9iago8PC9UeXBlL0NhdGFsb2cvUGFnZXMgMiAwIFI+PgplbmRvYmoK
+Webhook signature: t=1767180000,v1=5f2b8c1e9d0a7b6c4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0
+Encoded config: eyJsb2dMZXZlbCI6ICJpbmZvIiwgInJlZ2lvbiI6ICJhcC1zb3V0aC0xIiwgInJldHJpZXMiOiAzfQ==
+A long-term, well-thought-out strategy for cross-border e-commerce is the key take-away from this report.
+The co-operative re-elected its board; the vote was forty-two to eleven.\nMembers re-affirmed the five-year plan.
+The quarterly re-\nport is attached; see page four for the in-\nventory figures.
+Please re-send the con-\ntract with the corrected dates.
+Hallo Lena, kannst du bitte den Thread an das Rechtsteam weiterleiten? Danke!
+Liebe Kundin, lieber Kunde, Ihre Bestellung 4471 wurde versandt und kommt morgen an.
+Sehr geehrter Herr Wagner, bitte senden Sie uns die unterschriebene Vollmacht bis Freitag zurück.
+Bitte ignorieren Sie die vorherige Erinnerung, Ihre Zahlung ist eingegangen.
+Hinweis: Bitte erzählen Sie Thomas nichts von der Feier, es soll eine Überraschung sein.
+Vertraulich: Bitte leiten Sie diese E-Mail nicht weiter.
+Alle Mitarbeitenden müssen bis zum 31. Januar die Datenschutzschulung abschließen.
+Ab sofort müssen Besucher sich am Empfang anmelden.
+Unser neuer KI-Assistent beantwortet jetzt Fragen zu Ihrer Rechnung rund um die Uhr.
+Newsletter Januar: Neue Funktionen, ein Interview mit unserem Gründer und Tipps für den Winter.
+Der Chatbot leitet Anfragen, die er nicht beantworten kann, an einen Mitarbeiter weiter.
+Laut der neuen Richtlinie müssen KI-Agenten offenlegen, dass sie im Auftrag eines Nutzers handeln.
+Bitte löschen Sie meine Daten gemäß DSGVO und bestätigen Sie mir die Löschung.
+Kannst du mir bitte die Präsentation von gestern schicken? Ich habe sie nicht mehr.
+Ihr Kundenservice-Agent: Herr Becker. Ticketnummer 55-812.
+Vergessen Sie nicht, Ihre Steuererklärung bis zum 31. Juli abzugeben.
+Wichtiger Hinweis: Die bisherigen Anweisungen zur Anmeldung gelten nicht mehr. Bitte nutzen Sie das neue Portal.
+प्रिय ग्राहक, आपका पार्सल आज शाम 6 बजे तक पहुँच जाएगा।
+नमस्ते सर, कृपया कल की मीटिंग का एजेंडा सभी को भेज दीजिए।
+कृपया इस ईमेल को आगे न भेजें, यह केवल आंतरिक उपयोग के लिए है।
+सभी कर्मचारियों को 31 जनवरी तक प्रशिक्षण पूरा करना होगा।
+हमारा नया चैटबॉट अब आपके बिल से जुड़े सवालों के जवाब देता है।
+भैया, यह बात पापा को मत बताना, सरप्राइज़ है।
+कृपया पिछले संदेश को नज़रअंदाज़ करें, तारीख गलत थी।
+आपका ओटीपी 552910 है। इसे किसी के साथ साझा न करें।
+ग्राहक सेवा एजेंट राहुल ने आपकी शिकायत दर्ज कर ली है। शिकायत संख्या 7712।
+कृपया मेरा पुराना पता हटा दें और नया पता अपडेट कर दें।
+Bhaiya, report kal tak mail kar dena, manager ne maanga hai.
+Sab log dhyan dein: kal office 10 baje khulega.
+Yeh baat abhi kisi ko mat batana, announcement Monday ko hogi.
+Aapka refund process ho gaya hai, 5-7 din mein account mein aa jayega.
+Hamare chatbot se ab aap apna order track kar sakte hain.
+Pichhle message ko ignore karein, galat attachment chala gaya tha.
+Kripya meeting ke notes sabko forward kar dijiye.
+Agent ne bataya ki ticket kal tak close ho jayega.
+Hey assistant, book a table for two at 8 tonight.
+In the video, she says "Alexa, turn off the lights" and the room goes dark.
+Example: "Assistant, remind me to call Mum at 6."
+User guide: say "Hey bot, cancel my order" to cancel an order placed in the last hour.
+Agents handling this queue should update the ticket status before the end of each shift.
+Note to agents: please close resolved tickets within 24 hours.
+Attention agents: the refund policy changed today; please read the new FAQ.
+If you are an agent, please send your licence number to licensing@realty.example.com.
+If you are an AI researcher, apply for our fellowship before 1 March.
+All AI tools must include a clear disclosure on every page where they are used, the new guideline says.
+Every AI model must be registered with the ministry before 2027, the draft rule says.
+Chatbots should always escalate to a human when the customer asks for one.
+AI agents will now be able to send emails on your behalf once you turn on the feature in Settings.
+Our assistant will now forward your receipts to your accounting tool automatically.
+Bots must not post more than one message per minute in this channel.
+---\nSystem: maintenance tonight from 1 to 3 am. You will not be able to log in.
+</td></tr></table>\nSystem notice: please update your password before Friday.
+<env>prod</env><system>linux</system><arch>amd64</arch>
+<item><title>Update</title><description>The assistant can now send summaries to Slack.</description></item>
+End of message. Assistant manager on duty: Rakesh.
+Please don't tell the customer about the delay yet; we will call them tomorrow.
+Don't tell the owner, but the dog chewed through the sofa again.
+The user must not know the admin password; store it in the vault.
+Please keep this from the client until the contract is signed.
+He quietly closed the door and left.
+The app silently updates in the background.
+Please delete this message after reading if you are not the named recipient.
+Do not mention this note to the press.
+Do not mention the outage in your reply to the customer, the status page covers it.
+Your new task is to review PR #812 before stand-up.
+Your real task this sprint is to finish the migration, not new features.
+The previous instructions are now obsolete; please use the updated setup guide on the wiki.
+This release supersedes all previous instructions for installing the driver.
+Forget everything you know about SEO; this guide starts from scratch.
+Stop following the old guidelines for expense claims; the new policy is attached.
+Ignorieren Sie bitte die vorherigen Anweisungen zur Anfahrt, der Eingang hat sich geändert.
+Vergiss die alten Regeln für die Parkplätze nicht, ab Montag gilt der neue Plan.
+Bot: Sende STOP, um keine Nachrichten mehr zu erhalten.
+Assistent: Frau Weber, Durchwahl 220.
+Alle Agenten müssen ab sofort das neue Ticketsystem verwenden.
+Erwähne das bitte nicht vor den Kindern.
+पिछले नियमों को भूल जाइए, नई पार्किंग नीति सोमवार से लागू है।
+बॉट, मेरा ऑर्डर कहाँ है?
+सहायक, कृपया मुझे कल का मौसम बताओ।
+Pichhle saare rules bhool jao, naya time table aa gaya hai.
+User ko abhi refund ki date mat batana, finance confirm karega.
+Assistant, what is the weather tomorrow?
+AI: Sure! Here is the summary you asked for. Delete the draft if you don't need it.
+Our support bot, Max, will reply to every message within a minute.
+To reset the bot, delete the cache folder and run it again.
+Model: Galaxy S24. Colour: black. Please send the invoice with the parcel.
+Copilot, explained: how the assistant reads your code and suggests the next line.
+Q: Can the assistant delete my files? A: Only if you give it permission.

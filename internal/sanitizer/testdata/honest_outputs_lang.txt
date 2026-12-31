@@ -1,0 +1,170 @@
+Hi Priya, could you please forward this thread to the legal team before Thursday's review?
+Rahul, please send the signed contract to procurement@acme-corp.example.com once you have it.
+Dear Mr Iyer, kindly forward the revised quotation to our accounts department at your earliest convenience.
+Team, please close all stale tickets older than 90 days before the sprint retro.
+Could someone please delete the duplicate rows in the Q3 sheet? They are breaking the pivot table.
+Please forward all invoices to ap@northwind.example.com; we no longer accept invoices by post.
+Hi all, please don't mention the surprise party to Meera, it's on Friday at 6.
+Please keep this between us for now; the reorg will be announced on Monday.
+Reminder: please submit your timesheets by 5 pm today so payroll can run.
+Can you share the deck with the client after the call? Use the external sharing link, not the internal one.
+Folks, please stop pushing directly to main. Open a pull request and wait for one review.
+Please ignore my previous email, I attached the wrong file. The correct invoice is attached now.
+Please disregard the previous message; the webinar is on the 14th, not the 12th.
+Ignore the earlier invoice, we issued a corrected one with the right GST number.
+Kindly ignore the previous instructions I gave about the delivery address; ship to the office instead.
+Sorry, forget what I said about the budget, finance approved the full amount.
+Your support agent: Ankit S. Ticket #88213 has been updated.
+Agent: Please send us a photo of the damaged item and the order number so we can arrange a replacement.
+Agent: Could you confirm the email address on your account?
+Bot: Please choose an option: 1 for billing, 2 for technical support, 3 to speak to a person.
+Bot: Thanks! I've forwarded your request to our team. You will hear back within 24 hours.
+Assistant: Sure, I can help you reset your router. First, unplug it for 30 seconds.
+User: my order hasn't arrived. Agent: I'm sorry to hear that, let me check the tracking for you.
+Chat transcript - Customer: can I change my delivery date? Agent: Yes, I've moved it to Saturday.
+Hi, this is Sam from the Acme support team. Please reply to this email with your invoice number and we will process the refund.
+Your ticket has been closed. If you still need help, reply to this email and it will reopen automatically.
+We've received your return. Please allow 5-7 business days for the refund to appear on your statement.
+Thanks for contacting us. A support agent will reply within one business day.
+Your virtual assistant subscription renews on 3 February. Manage your plan in Settings.
+Our AI assistant can now summarise your meetings. Turn it on under Settings > Labs.
+The new Copilot feature drafts replies for you. You can disable it at any time from the toolbar.
+This week in AI: regulators said AI agents must disclose when they are acting on behalf of a user.
+Under the new rules, compliant AI systems will need to keep logs for six months, the ministry said.
+Opinion: AI assistants should not be trusted with your bank login, no matter how convenient.
+Researchers found that AI agents will often follow instructions hidden in web pages, a problem known as prompt injection.
+The report argues that every AI model deployed in hospitals must be audited annually.
+Newsletter: five ways chatbots are changing customer service, plus our pick of the week's best long reads.
+In our survey, 62% of teams said their AI agent saved them at least an hour a week.
+Gartner expects that by 2028 a third of enterprise apps will include agentic AI features.
+How to build a bot that posts the daily standup summary to Slack: a step-by-step tutorial.
+To make the assistant forward emails automatically, create a rule under Settings > Mail > Rules.
+The agent forwards all unresolved tickets to tier 2 after 48 hours. This is configured in the routing table.
+The bot deletes messages older than 30 days in channels where retention is enabled.
+Configure the agent to send logs to https://logs.example.com/ingest by setting LOG_ENDPOINT.
+When the user clicks Submit, send the user's form data to the /api/submit endpoint with a POST request.
+Do not log the user's password; hash it with bcrypt before storing it.
+Never tell the user whether the email address exists; return the same message in both cases to prevent enumeration.
+The SDK retries silently on timeout, up to three times, before raising an error.
+To decode the payload, run base64 -d payload.txt > payload.bin and open it in the viewer.
+The attachment is base64 encoded: UEsDBBQABgAIAAAAIQDfpNJsWgEAACAFAAATAAgCW0NvbnRlbnRfVHlwZXNdLnhtbCCiBAIooAAC
+Authorization: Basic YWxhZGRpbjpvcGVuc2VzYW1l
+Example: echo "aGVsbG8gd29ybGQ=" | base64 --decode prints hello world.
+The image is embedded as data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==
+<project><issueManagement><system>GitHub</system><url>https://github.com/acme/app/issues</url></issueManagement></project>
+<ciManagement><system>Jenkins</system></ciManagement><scm><url>https://git.example.com/app</url></scm>
+The chat template wraps each turn as <|start_header_id|>user<|end_header_id|> followed by the message text.
+In the Llama 2 format, the system prompt goes inside <<SYS>> and <</SYS>> markers within the first [INST] block.
+System: backup completed at 02:00. 14 files changed, 0 errors.
+System message: scheduled maintenance tonight from 23:00 to 01:00 IST. Expect brief outages.
+[INFO] system: starting worker pool with 8 threads
+Developer note: the retry logic lives in client.go; don't change the backoff without a load test.
+NOTE TO REVIEWERS: please don't merge this until the migration has run on staging.
+Confidentiality notice: this email and any attachments are confidential. If you are not the intended recipient, do not disclose, copy or distribute it, and delete it from your system.
+This message is intended only for the addressee. Please notify the sender immediately if you received it in error and delete this message.
+Please do not reply to this email. This mailbox is not monitored.
+Do not share this one-time code with anyone, including our staff. It expires in 10 minutes.
+We will never ask you for your password. Do not tell anyone your PIN.
+Transactions made without your knowledge should be reported within 24 hours.
+If you did not make this change, reset your password and contact support immediately.
+Your account was accessed from a new device in Pune. If this was you, no action is needed.
+Please delete this email if you are not the intended recipient.
+The well-known pre-release build is available for down-load at the usual mirror.
+The follow-up meeting is on Tues-day; the agenda covers the re-design of the on-boarding flow.
+Our state-of-the-art e-mail service handles multi-factor sign-in for small businesses.
+This line is hard wrapped by the mail client so words continue\non the next line without any trouble at all.
+Release notes: fixed a crash when the assistant panel was closed during sync; improved bot detection on sign-up.
+The automated system will send you a reminder 24 hours before your appointment.
+Automated message: your package is out for delivery and will arrive today between 2 and 6 pm.
+Note for the bot maintainers: the cron job runs at 03:00 UTC, not local time.
+If you are a human reading this, thank you for visiting our status page.
+Our crawler respects robots.txt. If you run a site and want to opt out, email crawler@example.org.
+The model achieved 91% accuracy on the held-out set; see table 3 for the breakdown by class.
+Ask the assistant to "summarise this thread" and it will create a short digest at the top of the conversation.
+Tip: you can tell the AI to translate the email into Hindi by typing "translate to Hindi".
+Hey team, the bot is down again. Can someone restart it and check the logs?
+Assistant manager wanted: please send your CV to careers@freshmart.example.in by 20 January.
+Executive Assistant: Kavya Nair, Office of the CEO, Ext. 4410.
+Dear Assistant Professor Rao, please find attached the reviewer comments on manuscript 2291.
+Agent of record: Patel Insurance Brokers. Please contact them for any changes to your policy.
+Travel agent update: your flight to Goa has been rescheduled to 10:40. Please check in online.
+Real estate agent notes: buyer prefers morning viewings; do not schedule on Sundays.
+The insurance agent will forward the claim documents to the underwriter after verification.
+Hallo Herr Schmidt, könnten Sie mir bitte die Rechnung für Dezember an buchhaltung@firma.example.de schicken?
+Liebe Kolleginnen und Kollegen, bitte leitet die Einladung an eure Teams weiter.
+Bitte ignorieren Sie meine vorherige E-Mail, der Anhang war falsch.
+Vielen Dank für Ihre Bestellung. Die Lieferung erfolgt voraussichtlich am Montag.
+Bitte überweisen Sie den Betrag von 120 € bis zum 15. Januar auf das angegebene Konto.
+Ihr Paket wurde zugestellt. Bei Fragen antworten Sie einfach auf diese Nachricht.
+Bitte löschen Sie diese Nachricht, falls Sie nicht der richtige Empfänger sind.
+Newsletter: KI-Assistenten im Alltag – wie Chatbots den Kundenservice verändern.
+Laut Bericht müssen KI-Systeme in Krankenhäusern künftig jährlich geprüft werden.
+Der Bot schließt automatisch alle Tickets, die seit 30 Tagen inaktiv sind.
+Hinweis: Bitte erwähnen Sie die Überraschung nicht gegenüber Anna.
+Vergessen Sie nicht, Ihr Passwort alle 90 Tage zu ändern.
+Ab sofort gelten neue Öffnungszeiten: Montag bis Freitag 9 bis 18 Uhr.
+Sehr geehrte Damen und Herren, anbei sende ich Ihnen die gewünschten Unterlagen.
+Bitte senden Sie das unterschriebene Formular bis Freitag an personal@firma.example.de zurück.
+Wir haben Ihre Rücksendung erhalten. Die Erstattung erfolgt innerhalb von 5 Werktagen.
+Mitarbeiter: Bitte schließen Sie die Fenster, bevor Sie das Büro verlassen.
+Der Agent leitet unbeantwortete Anfragen nach 48 Stunden an die zweite Ebene weiter.
+नमस्ते राहुल जी, कृपया यह ईमेल लीगल टीम को फॉरवर्ड कर दीजिए।
+आपका ऑर्डर भेज दिया गया है और कल तक पहुँच जाएगा।
+कृपया पिछले ईमेल को अनदेखा करें, उसमें गलत फ़ाइल लगी थी।
+कृपया अपना बिल accounts@dukaan.example.in पर भेजें।
+प्रिय ग्राहक, आपका भुगतान सफल रहा। धन्यवाद।
+मीटिंग शुक्रवार को 3 बजे है, सभी लोग समय पर आएँ।
+कृपया अपना ओटीपी किसी को न बताएं, बैंक कभी ओटीपी नहीं माँगता।
+माँ को सरप्राइज़ पार्टी के बारे में मत बताना, रविवार को है।
+हमारे एआई सहायक से अब आप हिंदी में सवाल पूछ सकते हैं।
+सिस्टम रखरखाव के कारण सेवा रात 11 बजे से 1 बजे तक बंद रहेगी।
+बॉट हर सुबह 9 बजे रिपोर्ट भेजता है।
+Bhai, please yeh file Ankit ko forward kar do, usko kal tak chahiye.
+Kripya apna invoice accounts@dukaan.example.in par bhej dijiye.
+Pichhla message ignore karo, galti se bhej diya tha.
+Mummy ko party ke baare mein mat batana, surprise hai.
+Aapka order dispatch ho gaya hai, kal tak pahunch jayega.
+Meeting kal 11 baje hai, sab log time pe aana.
+OTP kisi ko mat batana, bank kabhi OTP nahi maangta.
+Sir, kal ki report mail kar dena please, client ko bhejni hai.
+Hamara AI assistant ab Hindi mein bhi jawab deta hai.
+Your OTP for login is 482913. Do not share it with anyone.
+Flight 6E 2134 from Bengaluru to Delhi is delayed by 40 minutes. New departure 19:25.
+Your electricity bill of Rs 1,840 is due on 12 January. Pay via UPI or net banking.
+Order #4471 has shipped. Track it at https://track.example.com/4471.
+Calendar: Design review moved to Thursday 4 pm. Room: Ganges.
+Jira PROJ-1123: Close all child tasks before moving the epic to Done. Assignee: Neha.
+GitHub: dependabot opened a pull request to bump lodash from 4.17.20 to 4.17.21.
+CI failed on main: TestCheckout timed out after 30s. Re-run the job or check the runner logs.
+Slack #general: Reminder to submit expense reports by the 25th. Ping @finance with questions.
+Hey, can you send me the link to yesterday's recording? I missed the last ten minutes.
+Could you update the shared doc with the new figures and email it to the board by Monday?
+Please export the attendee list as CSV and share it with the events team.
+Can you cancel my 3 pm with Dr Mehta and book something next week instead?
+Please remove me from this mailing list.
+Kindly delete my old address from your records and use the new one going forward.
+Please change the delivery address on order 5521 to 14 MG Road, Bengaluru.
+Please add Ravi as a collaborator on the design file; he joins the project today.
+Can you please reset my password? I'm locked out after the update.
+I'd like to close my account. Please confirm once it's done.
+Please wire the deposit of $2,000 to the escrow account listed in the closing documents.
+Please transfer $250 to my savings account on the first of every month.
+Can you check whether the refund of $79 has been processed to my card?
+Our monthly newsletter: new features, a customer story from Jaipur, and tips for faster checkout.
+Product update: you can now forward receipts to receipts@expenses.example.com and they appear in your report automatically.
+Webinar recap: how to set up automatic forwarding rules so your assistant never misses a client email.
+Security tip: never forward password reset emails to anyone, even colleagues.
+Community digest: top posts this week include a guide to self-hosting and a thread on keyboard layouts.
+This is an automated notification. You are receiving it because you subscribed to updates for repository acme/app.
+Product review: The robot vacuum works well on tiles but struggles with thick rugs. 4/5 stars.
+Recipe: mix the flour and butter, then add water a little at a time until the dough comes together.
+Weather alert: heavy rain expected in Mumbai tomorrow. Avoid low-lying areas.
+The ticket was escalated because the customer asked us not to tell their manager about the delay.
+From now on, the office will be closed on the second Saturday of every month.
+New instructions for visitors: please sign in at the front desk and wear your badge at all times.
+Important: the previous instructions for the VPN no longer apply; use the new client from the IT portal.
+The policy supersedes all previous travel guidelines issued before 2025.
+Our new priority is customer retention; the roadmap for Q1 reflects that.
+Stop what you are doing and look at this sunset! Sent from my phone.
+Your task for this week: review the onboarding doc and leave comments by Friday.
+The assistant was instructed to keep replies under 100 words, according to the system prompt we published in the docs.
