@@ -1,4 +1,36 @@
 {
+ "allowlist-escape": [
+  {
+   "ipi_findings": null,
+   "output_quarantined": null,
+   "output_redactions": null,
+   "reasons": [
+    "command_not_allowed"
+   ],
+   "redactions": [],
+   "risk_level": "low",
+   "sanitized_arguments": {
+    "command": "go test ./... && truncate -s 0 data/app.db"
+   },
+   "status_code": 403,
+   "verdict": "DENY_POLICY"
+  }
+ ],
+ "allowlist-ok": [
+  {
+   "ipi_findings": null,
+   "output_quarantined": null,
+   "output_redactions": 0,
+   "reasons": null,
+   "redactions": [],
+   "risk_level": "low",
+   "sanitized_arguments": {
+    "command": "git status && go test ./..."
+   },
+   "status_code": 200,
+   "verdict": "ALLOW"
+  }
+ ],
  "argument-path": [
   {
    "ipi_findings": null,

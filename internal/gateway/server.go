@@ -554,19 +554,26 @@ func (s *Server) handleMintToken(w http.ResponseWriter, r *http.Request) {
 		Scopes         []string `json:"scopes"`
 		MaxRisk        string   `json:"max_risk"`
 		TTLSeconds     int      `json:"ttl_seconds"`
+		// nil when absent, so the allowlist stays opt-in; [] allows no commands.
+		AllowedCommands []models.CommandRule `json:"allowed_commands"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
+	if err := policy.ValidateCommandRules(body.AllowedCommands); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
 	ttl := time.Duration(body.TTLSeconds) * time.Second
 	tok, err := s.tokens.MintToken(models.AgentIdentity{
-		AgentID:        body.AgentID,
-		Role:           body.Role,
-		AllowedTools:   body.AllowedTools,
-		AllowedTargets: body.AllowedTargets,
-		Scopes:         body.Scopes,
-		MaxRisk:        body.MaxRisk,
+		AgentID:         body.AgentID,
+		Role:            body.Role,
+		AllowedTools:    body.AllowedTools,
+		AllowedTargets:  body.AllowedTargets,
+		Scopes:          body.Scopes,
+		MaxRisk:         body.MaxRisk,
+		AllowedCommands: body.AllowedCommands,
 	}, ttl)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})

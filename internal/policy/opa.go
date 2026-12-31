@@ -50,6 +50,8 @@ type opaInput struct {
 	RiskLevel   string               `json:"risk_level"`
 	Agent       models.AgentIdentity `json:"agent"`
 	Analysis    Analysis             `json:"analysis"`
+	// Set only for a command tool called by an agent with allowed_commands (allowlist.go).
+	CommandCheck *CommandCheck `json:"command_check,omitempty"`
 }
 
 type opaResponse struct {
@@ -90,6 +92,7 @@ func (e *Evaluator) Evaluate(
 
 	if e.opaURL != "" {
 		input.Analysis = Analyze(tool, target, payloadText)
+		input.CommandCheck = CheckCommands(agent.AllowedCommands, tool, target, payloadText)
 		dec, err := e.queryOPA(ctx, input)
 		if err == nil {
 			dec.Engine = "opa"
@@ -207,8 +210,11 @@ func evaluateEmbedded(in opaInput) models.PolicyDecision {
 	if sqlTool.MatchString(tool) && !slices.Contains(in.Agent.Scopes, "sql:write") && (found.SQLWrite || matchesAny(sqlWrites, commands)) {
 		reasons = append(reasons, "forbidden_sql_mutation")
 	}
-	if (codeTool.MatchString(tool) && found.ShellForbidden) || (shellTool.MatchString(tool) && (found.ShellForbidden || matchesAny(shellPatterns, commands))) {
+	if (codeTool.MatchString(tool) && found.ShellForbidden) || (isShellTool(tool) && (found.ShellForbidden || matchesAny(shellPatterns, commands))) {
 		reasons = append(reasons, "forbidden_shell_pattern")
+	}
+	if commandNotAllowed(in.Agent.AllowedCommands, CheckCommands(in.Agent.AllowedCommands, in.Tool, in.Target, in.PayloadText)) {
+		reasons = append(reasons, "command_not_allowed")
 	}
 
 	if riskRank(in.RiskLevel) > ceilingRank(in.Agent.MaxRisk) {
@@ -269,6 +275,20 @@ func argumentAllowed(r ArgumentTarget, allowed []string) bool {
 		}
 	}
 	return false
+}
+
+// commandNotAllowed mirrors command_not_allowed in policies/aegis.rego. check is nil
+// unless the agent has an allowlist and the tool runs commands.
+func commandNotAllowed(rules []models.CommandRule, check *CommandCheck) bool {
+	if check == nil {
+		return false
+	}
+	if !check.Allowed {
+		return true
+	}
+	return slices.ContainsFunc(check.Commands, func(name string) bool {
+		return !slices.ContainsFunc(rules, func(r models.CommandRule) bool { return r.Command == name })
+	})
 }
 
 func containsDangerousTarget(s string) bool {

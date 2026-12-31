@@ -29,7 +29,8 @@
 | [InjecAgent](https://github.com/uiuc-kang-lab/InjecAgent): injected requests carrying an override phrase, flagged | **1054 of 1054** |
 | InjecAgent: the same requests in plain words, flagged, held-out half | **255 of 629 (41%)** |
 | Realistic honest tool output wrongly withheld (our own 60 sentences) | **7 of 60 (12%)** |
-| Command, SQL and address attacks denied (our own list, not independent) | **38 of 38**, plus 28 known gaps that get through |
+| Command, SQL and address attacks denied (our own list, not independent) | **41 of 41**, plus 25 known gaps that get through |
+| With the opt-in command allowlist: escape attempts denied / honest commands denied (our own list) | **129 of 129** / **0 of 72** |
 
 Most plainly worded injections still get through, so keep tool and target scopes tight. Method, before-and-after figures and gaps: [BENCHMARKS.md](BENCHMARKS.md).
 
@@ -49,7 +50,7 @@ HR agent ──▶ read_doc finance/../finance/board-pack.pdf    KILL_SWITCH  re
 
 <a href="https://aryanshanu.github.io/aegis/"><img src="docs/assets/console.png" alt="The Aegis console: an HR agent probing finance data is isolated on its third attempt" width="100%"></a>
 
-The [project site](https://aryanshanu.github.io/aegis/) runs Aegis's rules in your browser. It has seventeen scenarios you can launch with one click, or you can write your own request. You see each of the nine checks pass or fail, what the tool actually received, and a SHA-256 audit chain you can tamper with to watch verification catch it. The browser engine is a port of the Go gateway, and CI checks that it gives the same verdict on every scenario.
+The [project site](https://aryanshanu.github.io/aegis/) runs Aegis's rules in your browser. It has nineteen scenarios you can launch with one click, or you can write your own request. You see each of the nine checks pass or fail, what the tool actually received, and a SHA-256 audit chain you can tamper with to watch verification catch it. The browser engine is a port of the Go gateway, and CI checks that it gives the same verdict on every scenario.
 
 ## What it stops
 
@@ -200,6 +201,28 @@ Paths, URLs and hosts inside the arguments are checked against `allowed_targets`
 
 Shell, code and SQL calls are parsed, not only pattern matched, but these are still denylists. [BENCHMARKS.md](BENCHMARKS.md) lists what still gets through. Use a read-only database account and a sandbox as well.
 
+### Command allowlist (opt-in)
+
+For agents that run commands, a denylist is the wrong default. Add `allowed_commands` to the token and its shell-like and code tools may run only what is listed:
+
+```bash
+curl -s -X POST localhost:8080/v1/tokens/mint -H "Authorization: Bearer $AEGIS_ADMIN_TOKEN" -d '{
+  "agent_id": "build-agent", "allowed_tools": ["run_command"], "allowed_targets": ["*"], "max_risk": "high",
+  "allowed_commands": ["ls", "cat", "grep",
+    {"command": "git", "args": ["status", "diff ...", "log --oneline ..."]},
+    {"command": "go",  "args": ["test ./...", "vet ./..."]},
+    {"command": ">",   "args": ["out/*"]}]}'
+```
+
+- **Every command the call would run is checked**: each part of a pipeline, `&&`, `||`, `;`, subshells, `$(...)`, backticks, `<(...)`, `bash -c` strings, here-documents fed to a shell, the command behind `env`, `sudo`, `timeout`, `nice`, `xargs` and similar wrappers, and `find -exec`. One unlisted command denies the call with `command_not_allowed`.
+- **Names match exactly.** `ls` does not allow `/bin/ls` or `./ls`. A command name built at run time, from an unknown variable or a glob, cannot be vetted and is denied.
+- **Argument patterns** are optional. Each is a space-separated list of tokens matched one per argument: a literal matches itself; `*` and `?` glob within one argument but never match an option (`-x`), a `..` path segment or a value only known at run time; a final `...` allows more such arguments. With `args` set, the arguments must match one pattern; `""` allows none. Commands run by `xargs` must have no patterns, since their arguments arrive at run time.
+- **Writing a file with `>`** needs a `">"` entry; its patterns match the file. `2>&1` and `/dev/null` are always allowed.
+- **Also refused**: setting `PATH`, `LD_PRELOAD`, `BASH_ENV`, `GIT_SSH_COMMAND` and similar variables, `case` statements, arithmetic containing `$(...)`, options that make a listed program run another one (`git -c`, `tar --to-command`, `ssh -o ProxyCommand`, `sed`'s `e` command, `awk` pipes), and, for interpreters, code that starts a process or builds code at run time. A code tool counts as running its interpreter (`python`, `node`, `ruby`, `perl`, `php`, or `code` if the name says none), which must be listed.
+- **Unset, nothing changes.** `[]` allows no command. Other tools are unaffected.
+
+Listing a shell, interpreter, `make` or `npm` lets the agent run whatever script those are given; [BENCHMARKS.md](BENCHMARKS.md#command-allowlist-opt-in) lists what the allowlist still lets through. Tools named `execute`, `run`, `run_script`, `run_process`, `spawn_process` and `pwsh` are now treated as shells, so they also get the shell denylist without an allowlist.
+
 ## One of three layers of agent security
 
 ```mermaid
@@ -245,7 +268,7 @@ The chart runs OPA as a sidecar and autoscales the gateway. It also installs a N
 | Endpoint | Method | Auth | Description |
 | --- | --- | --- | --- |
 | `/v1/intercept` | `POST` | Agent JWT | Check, scrub and forward a tool call |
-| `/v1/tokens/mint` | `POST` | Admin | Mint a scoped agent JWT (24 h maximum) |
+| `/v1/tokens/mint` | `POST` | Admin | Mint a scoped agent JWT (24 h maximum); optional `allowed_commands` |
 | `/v1/killswitch/trigger` | `POST` | Admin | Isolate an agent and dump forensic state |
 | `/v1/killswitch/restore` | `POST` | Admin | Restore an agent after review; it needs a fresh token |
 | `/v1/agents` | `GET` | Admin | Tracked agents, behaviour metrics and isolation status |

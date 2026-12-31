@@ -33,6 +33,9 @@ type AgentIdentity struct {
 	Scopes         []string `json:"scopes"`
 	MaxRisk        string   `json:"max_risk"`
 	TokenID        string   `json:"jti"`
+	// AllowedCommands, when not nil, is the only set of commands shell-like and code
+	// tools may run (an empty list allows none). nil leaves the denylists alone.
+	AllowedCommands []CommandRule `json:"allowed_commands"`
 }
 
 // ToolCallRequest represents an intercepted tool call from an autonomous agent.

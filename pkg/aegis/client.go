@@ -25,6 +25,7 @@ type (
 	ToolCallRequest   = models.ToolCallRequest
 	InterceptResponse = models.InterceptResponse
 	AgentIdentity     = models.AgentIdentity
+	CommandRule       = models.CommandRule // an entry of AgentIdentity.AllowedCommands
 	KillSwitchEvent   = models.KillSwitchEvent
 	AuditEvent        = models.AuditEvent
 	AgentStatus       = models.AgentStatus
@@ -141,11 +142,16 @@ func (a *AdminClient) MintToken(ctx context.Context, id AgentIdentity, ttl time.
 	var out struct {
 		Token string `json:"token"`
 	}
-	err := a.call(ctx, http.MethodPost, "/v1/tokens/mint", map[string]any{
+	body := map[string]any{
 		"agent_id": id.AgentID, "role": id.Role, "allowed_tools": id.AllowedTools,
 		"allowed_targets": id.AllowedTargets, "scopes": id.Scopes, "max_risk": id.MaxRisk,
 		"ttl_seconds": int(ttl.Seconds()),
-	}, &out)
+	}
+	// Sent only when set: nil means no allowlist, an empty list allows no command.
+	if id.AllowedCommands != nil {
+		body["allowed_commands"] = id.AllowedCommands
+	}
+	err := a.call(ctx, http.MethodPost, "/v1/tokens/mint", body, &out)
 	return out.Token, err
 }
 

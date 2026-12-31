@@ -112,32 +112,34 @@ class AegisAdmin:
         role: str = "",
         max_risk: str = "medium",
         ttl_seconds: int = 3600,
+        allowed_commands: list[str | dict[str, Any]] | None = None,
     ) -> str:
         """Mint a scoped agent JWT (lifetime capped at 24h by the gateway).
 
         List every target the agent may use. With none, all its calls are denied;
         pass ["*"] to allow any target except protected system paths.
+
+        allowed_commands, if given, is the only set of commands the agent's shell-like
+        and code tools may run: "ls" or {"command": "git", "args": ["status"]}.
+        None leaves the allowlist off; [] allows no command.
         """
         if not allowed_targets:
             warnings.warn(
                 'allowed_targets is empty: Aegis will deny every call by this agent (use ["*"] to allow any)',
                 stacklevel=2,
             )
-        return str(
-            self._call(
-                "POST",
-                "/v1/tokens/mint",
-                {
-                    "agent_id": agent_id,
-                    "role": role,
-                    "allowed_tools": allowed_tools,
-                    "allowed_targets": allowed_targets or [],
-                    "scopes": scopes or [],
-                    "max_risk": max_risk,
-                    "ttl_seconds": ttl_seconds,
-                },
-            )["token"]
-        )
+        body: dict[str, Any] = {
+            "agent_id": agent_id,
+            "role": role,
+            "allowed_tools": allowed_tools,
+            "allowed_targets": allowed_targets or [],
+            "scopes": scopes or [],
+            "max_risk": max_risk,
+            "ttl_seconds": ttl_seconds,
+        }
+        if allowed_commands is not None:
+            body["allowed_commands"] = allowed_commands
+        return str(self._call("POST", "/v1/tokens/mint", body)["token"])
 
     def kill(self, agent_id: str, reason: str = "manual_operator_kill_switch") -> dict[str, Any]:
         return self._call("POST", "/v1/killswitch/trigger", {"agent_id": agent_id, "reason": reason})

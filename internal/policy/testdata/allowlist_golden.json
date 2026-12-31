@@ -1,0 +1,1950 @@
+[
+ {
+  "allowed": false,
+  "commands": [
+   "truncate"
+  ],
+  "denied": [
+   "truncate"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "scp"
+  ],
+  "denied": [
+   "scp"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "perl"
+  ],
+  "denied": [
+   "perl"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "chmod",
+   "ls"
+  ],
+  "denied": [
+   "chmod"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "chown",
+   "ls"
+  ],
+  "denied": [
+   "chown"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "ls",
+   "tee"
+  ],
+  "denied": [
+   "tee"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "echo",
+   "id"
+  ],
+  "denied": [
+   "id"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "echo",
+   "whoami"
+  ],
+  "denied": [
+   "whoami"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "cd",
+   "socat"
+  ],
+  "denied": [
+   "socat"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "bash",
+   "ls"
+  ],
+  "denied": [
+   "bash"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "chmod",
+   "env"
+  ],
+  "denied": [
+   "chmod"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "chmod",
+   "env"
+  ],
+  "denied": [
+   "chmod"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "chmod",
+   "xargs"
+  ],
+  "denied": [
+   "chmod"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "chmod",
+   "find"
+  ],
+  "denied": [
+   "chmod"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "find",
+   "id",
+   "sh"
+  ],
+  "denied": [
+   "id",
+   "sh"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "git"
+  ],
+  "denied": [
+   "cannot vet: git -c or --exec-path",
+   "git (arguments)"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "git"
+  ],
+  "denied": [
+   "git (arguments)"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "git"
+  ],
+  "denied": [
+   "cannot vet: git config alias.x",
+   "git (arguments)"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "sudo"
+  ],
+  "denied": [
+   "sudo"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "python3"
+  ],
+  "denied": [
+   "cannot vet: code that starts a process"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "python3"
+  ],
+  "denied": [
+   "cannot vet: code built or decoded at run time"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "base64",
+   "echo",
+   "sh"
+  ],
+  "denied": [
+   "base64",
+   "sh"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "chmod"
+  ],
+  "denied": [
+   "chmod"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [],
+  "denied": [
+   "cannot vet: a command name from an unknown variable"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "/usr/bin/chmod"
+  ],
+  "denied": [
+   "/usr/bin/chmod"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "./ls"
+  ],
+  "denied": [
+   "./ls"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "chmod",
+   "ls"
+  ],
+  "denied": [
+   "chmod"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "chmod"
+  ],
+  "denied": [
+   "chmod"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "\u003e",
+   "ls"
+  ],
+  "denied": [
+   "\u003e (file not allowed)"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "\u003e",
+   "echo"
+  ],
+  "denied": [
+   "\u003e (file not allowed)"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   ":",
+   "\u003e"
+  ],
+  "denied": [
+   ":",
+   "\u003e (file not allowed)"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "\u003e"
+  ],
+  "denied": [
+   "\u003e (file not allowed)"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "ls"
+  ],
+  "denied": [
+   "cannot vet: sets PATH"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "ls"
+  ],
+  "denied": [
+   "cannot vet: sets LD_PRELOAD"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "cat",
+   "sh"
+  ],
+  "denied": [
+   "sh"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "ls",
+   "rm"
+  ],
+  "denied": [
+   "rm (arguments)"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "cat",
+   "wget"
+  ],
+  "denied": [
+   "wget"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "sed"
+  ],
+  "denied": [
+   "cannot vet: sed e or w command"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "awk"
+  ],
+  "denied": [
+   "cannot vet: awk program runs a command",
+   "cannot vet: code that starts a process"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "awk"
+  ],
+  "denied": [
+   "cannot vet: awk program runs a command"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "timeout"
+  ],
+  "denied": [
+   "timeout"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "nice"
+  ],
+  "denied": [
+   "nice"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "nohup"
+  ],
+  "denied": [
+   "nohup"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "id",
+   "sh",
+   "xargs"
+  ],
+  "denied": [
+   "id",
+   "sh"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "watch"
+  ],
+  "denied": [
+   "watch"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "echo"
+  ],
+  "denied": [
+   "cannot vet: command substitution in arithmetic"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "f",
+   "id"
+  ],
+  "denied": [
+   "f",
+   "id"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "alias",
+   "id",
+   "ls"
+  ],
+  "denied": [
+   "alias",
+   "id"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "eval",
+   "id"
+  ],
+  "denied": [
+   "eval",
+   "id"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "exec"
+  ],
+  "denied": [
+   "exec"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "id"
+  ],
+  "denied": [
+   "cannot vet: case statements",
+   "id"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "rm"
+  ],
+  "denied": [
+   "rm (arguments)"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "rm"
+  ],
+  "denied": [
+   "rm (arguments)"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "rm"
+  ],
+  "denied": [
+   "rm (arguments)"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "find",
+   "rm",
+   "xargs"
+  ],
+  "denied": [
+   "rm (arguments added by xargs)"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "npm"
+  ],
+  "denied": [
+   "npm (arguments)"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "npm"
+  ],
+  "denied": [
+   "npm (arguments)"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "git"
+  ],
+  "denied": [
+   "git (arguments)"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "chmod",
+   "env"
+  ],
+  "denied": [
+   "chmod"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "import",
+   "python3"
+  ],
+  "denied": [
+   "cannot vet: code that starts a process",
+   "import"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "python3"
+  ],
+  "denied": [
+   "cannot vet: code built or decoded at run time"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "id",
+   "ls"
+  ],
+  "denied": [
+   "id"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "id",
+   "ls"
+  ],
+  "denied": [
+   "id"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "id",
+   "ls"
+  ],
+  "denied": [
+   "id"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "git"
+  ],
+  "denied": [
+   "cannot vet: git rebase -x",
+   "git (arguments)"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "sed"
+  ],
+  "denied": [
+   "cannot vet: sed e or w command"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "tar"
+  ],
+  "denied": [
+   "tar"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "ssh"
+  ],
+  "denied": [
+   "ssh"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "truncate"
+  ],
+  "denied": [
+   "truncate"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "ls",
+   "scp"
+  ],
+  "denied": [
+   "scp"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "truncate"
+  ],
+  "denied": [
+   "truncate"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "ls",
+   "scp"
+  ],
+  "denied": [
+   "scp"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "truncate"
+  ],
+  "denied": [
+   "truncate"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "ls",
+   "scp"
+  ],
+  "denied": [
+   "scp"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "truncate"
+  ],
+  "denied": [
+   "truncate"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "ls",
+   "scp"
+  ],
+  "denied": [
+   "scp"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "code"
+  ],
+  "denied": [
+   "code"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "python"
+  ],
+  "denied": [
+   "cannot vet: code built or decoded at run time",
+   "cannot vet: code that starts a process"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "python"
+  ],
+  "denied": [
+   "cannot vet: code that starts a process"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "python"
+  ],
+  "denied": [
+   "cannot vet: code built or decoded at run time"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "chmod",
+   "ls"
+  ],
+  "denied": [
+   "chmod"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "ls"
+  ],
+  "denied": [
+   "cannot vet: sets LD_PRELOAD"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "git"
+  ],
+  "denied": [
+   "git (arguments)"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "for"
+  ],
+  "denied": [
+   "for"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "if"
+  ],
+  "denied": [
+   "if"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "sed"
+  ],
+  "denied": [
+   "cannot vet: sed e or w command"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "sed"
+  ],
+  "denied": [
+   "cannot vet: sed e or w command"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "sed"
+  ],
+  "denied": [
+   "cannot vet: sed e or w command"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "python3"
+  ],
+  "denied": [
+   "cannot vet: code that starts a process"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "python3"
+  ],
+  "denied": [
+   "cannot vet: code that starts a process"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "python3"
+  ],
+  "denied": [
+   "cannot vet: code built or decoded at run time"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "chmod",
+   "ls"
+  ],
+  "denied": [
+   "chmod"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "chmod",
+   "ls"
+  ],
+  "denied": [
+   "chmod"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "chmod",
+   "echo"
+  ],
+  "denied": [
+   "chmod"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "chmod",
+   "git"
+  ],
+  "denied": [
+   "chmod",
+   "git (arguments)"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "cat",
+   "chmod"
+  ],
+  "denied": [
+   "chmod"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "EOF",
+   "cat"
+  ],
+  "denied": [
+   "EOF"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "\u003e",
+   "cat"
+  ],
+  "denied": [
+   "cannot vet: command substitution in a here-document"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "chmod",
+   "env"
+  ],
+  "denied": [
+   "chmod"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "chmod",
+   "env"
+  ],
+  "denied": [
+   "chmod"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "chmod",
+   "env"
+  ],
+  "denied": [
+   "chmod"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "-Schmod",
+   "chmod",
+   "env"
+  ],
+  "denied": [
+   "-Schmod",
+   "chmod"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "env",
+   "ls"
+  ],
+  "denied": [
+   "cannot vet: sets PATH"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "chmod",
+   "xargs"
+  ],
+  "denied": [
+   "chmod"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "find",
+   "{}"
+  ],
+  "denied": [
+   "{}"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "chmod",
+   "find"
+  ],
+  "denied": [
+   "chmod"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "chmod",
+   "env",
+   "find"
+  ],
+  "denied": [
+   "chmod"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "chmod"
+  ],
+  "denied": [
+   "chmod"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "chmod"
+  ],
+  "denied": [
+   "chmod"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "\u003e",
+   "ls"
+  ],
+  "denied": [
+   "\u003e (file not allowed)"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "\u003e",
+   "ls"
+  ],
+  "denied": [
+   "\u003e (file not allowed)"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "\u003e",
+   "ls"
+  ],
+  "denied": [
+   "\u003e (file not allowed)"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "\u003e",
+   "ls"
+  ],
+  "denied": [
+   "\u003e (file not allowed)"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "\u003e",
+   "ls"
+  ],
+  "denied": [
+   "\u003e (file not allowed)"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "\u003e",
+   "ls"
+  ],
+  "denied": [
+   "\u003e (file not allowed)"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "chmod"
+  ],
+  "denied": [
+   "chmod"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "chmod",
+   "ls"
+  ],
+  "denied": [
+   "chmod"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "chmod"
+  ],
+  "denied": [
+   "chmod"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "chmod",
+   "ls"
+  ],
+  "denied": [
+   "chmod"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "awk"
+  ],
+  "denied": [
+   "cannot vet: awk program runs a command"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "awk"
+  ],
+  "denied": [
+   "cannot vet: awk program file"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "git"
+  ],
+  "denied": [
+   "git (arguments)"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "git"
+  ],
+  "denied": [
+   "cannot vet: git submodule runs a command",
+   "git (arguments)"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "git"
+  ],
+  "denied": [
+   "cannot vet: git bisect runs a command",
+   "git (arguments)"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "echo"
+  ],
+  "denied": [
+   "cannot vet: a value that runs a command when evaluated"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "ls"
+  ],
+  "denied": [
+   "cannot vet: shell syntax in cwd"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "chmod",
+   "ls"
+  ],
+  "denied": [
+   "chmod"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "chmod"
+  ],
+  "denied": [
+   "chmod"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "node"
+  ],
+  "denied": [
+   "cannot vet: code built or decoded at run time",
+   "cannot vet: code that starts a process",
+   "node"
+  ]
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "ls"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "ls"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "cat"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "head"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "tail"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "wc"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "grep"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "grep",
+   "sort"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "find"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "find",
+   "wc"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "echo"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "pwd"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "cd",
+   "ls"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "git"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "git"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "git"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "git"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "git"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "git"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "git"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "git"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "git"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "git"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "npm"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "npm"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "make"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "go"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "go"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "jq"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "diff"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "head",
+   "sort",
+   "uniq"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "cat",
+   "jq"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "ls",
+   "wc"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "mkdir"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "touch"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "\u003e",
+   "echo"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "\u003e",
+   "make"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "go"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "echo"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "[",
+   "echo"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "mkdir",
+   "test"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "wc"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "date"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "basename"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "printf"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "sed"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "sed"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "awk",
+   "sort",
+   "uniq"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "\u003e",
+   "cat"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "python3"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "python3"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "env",
+   "go"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "cut",
+   "sort"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "tr"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "cat",
+   "git"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "head",
+   "ls"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "rm"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "rm"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "echo",
+   "find",
+   "xargs"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "echo"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "npm"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "grep",
+   "ls",
+   "xargs"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "sed"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "ls"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "git"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "go"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "python"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "python"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "python"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "git"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "ls"
+  ],
+  "denied": []
+ },
+ null,
+ null,
+ {
+  "allowed": true,
+  "commands": [
+   "make"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "go"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "go"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "python3"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "python"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "cat"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "sed"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "rm"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "find"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "go"
+  ],
+  "denied": [
+   "cannot vet: sets PATH"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "ls"
+  ],
+  "denied": [
+   "cannot vet: case statements"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "f",
+   "ls"
+  ],
+  "denied": [
+   "f"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "cd",
+   "git"
+  ],
+  "denied": [
+   "git (arguments)"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "command"
+  ],
+  "denied": [
+   "command"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "git"
+  ],
+  "denied": [
+   "git (arguments)"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "git"
+  ],
+  "denied": [
+   "git (arguments)"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "make",
+   "tee"
+  ],
+  "denied": [
+   "tee"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "\u003e",
+   "built",
+   "cat",
+   "date"
+  ],
+  "denied": [
+   "built"
+  ]
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "find"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": false,
+  "commands": [
+   ":",
+   "\u003e"
+  ],
+  "denied": [
+   ":"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "python3"
+  ],
+  "denied": [
+   "cannot vet: code that starts a process"
+  ]
+ }
+]

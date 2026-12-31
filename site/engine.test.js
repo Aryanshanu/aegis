@@ -26,6 +26,7 @@ for (const c of fixture.cases) {
     assert.deepEqual([...d.reasons].sort(), c.want.reasons)
     const none = { sql_write: false, shell_forbidden: false, protected_target: false, argument_targets: [] }
     assert.deepEqual(E.analyze(c.input.tool, c.input.target, c.input.payload_text), c.input.analysis ?? none)
+    assert.deepEqual(E.checkCommands(c.input.agent?.allowed_commands, c.input.tool, c.input.target, c.input.payload_text), c.input.command_check ?? null)
   })
 }
 
@@ -44,6 +45,16 @@ for (const c of argCases) {
     if (c.kind === 'gap') assert.equal(d.allow, true, d.reasons.join(','))
   })
 }
+
+// The command allowlist must find what internal/policy/allowlist.go finds, call for call.
+const allow = JSON.parse(fs.readFileSync(path.join(__dirname, '../internal/policy/testdata/allowlist.json'), 'utf8'))
+const allowGolden = JSON.parse(fs.readFileSync(path.join(__dirname, '../internal/policy/testdata/allowlist_golden.json'), 'utf8'))
+allow.cases.forEach((c, i) => {
+  check(`allowlist: ${c.kind} ${c.tool} ${c.command ?? JSON.stringify(c.args)}`, () => {
+    const payload = 'host ' + E.goJSON(c.args ?? { command: c.command })
+    assert.deepEqual(E.checkCommands(allow.allowed_commands, c.tool, 'host', payload), allowGolden[i])
+  })
+})
 
 // The injection model must score exactly as internal/sanitizer/model.go does.
 const model = JSON.parse(fs.readFileSync(path.join(__dirname, '../internal/sanitizer/testdata/model_cases.json'), 'utf8'))
@@ -116,8 +127,8 @@ for (const s of scenarios) {
     failures++
     console.error('FAIL ledger tamper detection', v)
   }
-  const total = fixture.cases.length + argCases.length + model.length + scenarios.length + Object.keys(rules.rules).length + 2
+  const total = fixture.cases.length + argCases.length + allow.cases.length + model.length + scenarios.length + Object.keys(rules.rules).length + 2
   const rates = Object.keys(argTotal).map((k) => `${k} denied ${argDenied[k]}/${argTotal[k]}`).join(', ')
-  console.log(failures ? `${failures} of ${total} checks failed` : `ok: ${total} checks (${fixture.cases.length} policy, ${argCases.length} argument targets: ${rates}; ${scenarios.length} gateway scenarios, ${model.length} model, ${Object.keys(rules.rules).length} rule lists, rule words, ${rules.cases.length} tool outputs, ledger)`)
+  console.log(failures ? `${failures} of ${total} checks failed` : `ok: ${total} checks (${fixture.cases.length} policy, ${argCases.length} argument targets: ${rates}; ${allow.cases.length} allowlist, ${scenarios.length} gateway scenarios, ${model.length} model, ${Object.keys(rules.rules).length} rule lists, rule words, ${rules.cases.length} tool outputs, ledger)`)
   process.exit(failures ? 1 : 0)
 })()
