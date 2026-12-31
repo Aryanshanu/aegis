@@ -14,6 +14,7 @@ allow if {
 	count(denied_argument_fields) == 0
 	not forbidden_sql_mutation
 	not forbidden_shell_pattern
+	not command_not_allowed
 	within_risk_ceiling
 }
 
@@ -140,6 +141,13 @@ shell_tool if {
 	regex.match(`shell|bash|command|terminal|subprocess|(^|[^a-z0-9])(exec|sh|zsh|cmd)($|[^a-z0-9])`, lower(input.tool))
 }
 
+# Tools that run a command line without a shell's name: execute, run_script, spawn_process.
+shell_tool if {
+	regex.match(`(^|[^a-z0-9])((execute|run|spawn)([^a-z0-9]?(script|process|program))?|pwsh)$`, lower(input.tool))
+	not sql_tool
+	not code_tool
+}
+
 code_tool if {
 	regex.match(`python|(^|[^a-z0-9])(repl|interpreter)($|[^a-z0-9])|(run|exec|execute|eval)[^a-z0-9]?code|code[^a-z0-9]?(run|exec|interpreter|eval)`, lower(input.tool))
 }
@@ -207,6 +215,44 @@ forbidden_shell_pattern if {
 	input.analysis.shell_forbidden
 }
 
+# Opt-in command allowlist. An agent whose token carries allowed_commands (even an
+# empty list) may run only those commands through shell-like and code tools. The
+# gateway lexes the call (internal/policy/allowlist.go) and sends input.command_check;
+# without it, or when it reports anything not on the list or not vettable, the call
+# is denied. Agents without allowed_commands are not affected.
+command_tool if {
+	shell_tool
+}
+
+command_tool if {
+	code_tool
+}
+
+command_not_allowed if {
+	is_array(input.agent.allowed_commands)
+	command_tool
+	not input.command_check.allowed == true
+}
+
+command_not_allowed if {
+	is_array(input.agent.allowed_commands)
+	command_tool
+	some name in input.command_check.commands
+	not name in allowed_command_names
+}
+
+# An entry is "ls" or {"command": "git", "args": [...]}; argument patterns are
+# matched by the gateway.
+allowed_command_names contains entry if {
+	some entry in input.agent.allowed_commands
+	is_string(entry)
+}
+
+allowed_command_names contains entry.command if {
+	some entry in input.agent.allowed_commands
+	is_object(entry)
+}
+
 within_risk_ceiling if {
 	risk_rank(input.risk_level) <= ceiling_rank(input.agent.max_risk)
 }
@@ -251,6 +297,10 @@ deny_reasons contains "forbidden_sql_mutation" if {
 
 deny_reasons contains "forbidden_shell_pattern" if {
 	forbidden_shell_pattern
+}
+
+deny_reasons contains "command_not_allowed" if {
+	command_not_allowed
 }
 
 deny_reasons contains "risk_exceeds_agent_ceiling" if {

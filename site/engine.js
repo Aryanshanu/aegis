@@ -377,6 +377,10 @@
   const SQL_TOOL = /sql|postgres|sqlite|mariadb|snowflake|bigquery|clickhouse|(^|[^a-z0-9])(db|database)($|[^a-z0-9])/
   const SHELL_TOOL = /shell|bash|command|terminal|subprocess|(^|[^a-z0-9])(exec|sh|zsh|cmd)($|[^a-z0-9])/
   const CODE_TOOL = /python|(^|[^a-z0-9])(repl|interpreter)($|[^a-z0-9])|(run|exec|execute|eval)[^a-z0-9]?code|code[^a-z0-9]?(run|exec|interpreter|eval)/
+  // execute, run_script, spawn_process, pwsh (allowlist.go)
+  const SHELL_TOOL_EXTRA = /(^|[^a-z0-9])((execute|run|spawn)([^a-z0-9]?(script|process|program))?|pwsh)$/
+  const isShellTool = (name) => SHELL_TOOL.test(name) || (SHELL_TOOL_EXTRA.test(name) && !SQL_TOOL.test(name) && !CODE_TOOL.test(name))
+  const commandTool = (name) => isShellTool(name) || CODE_TOOL.test(name)
   const MAX_DEPTH = 6
   const MAX_WORK = 1 << 20 // bytes lexed, variables expanded and words examined
 
@@ -546,25 +550,31 @@
   }
 
   class ShellScan {
-    constructor(refs) {
+    constructor(refs, allow = null) {
       this.forbidden = false
       this.words = []
       this.work = 0
       this.refs = refs // paths and hosts in the words
       this.field = '' // the argument being parsed
       this.cwd = '' // the directory set by the last cd
+      this.allow = allow // set only by checkCommands
+    }
+
+    refuse() {
+      this.forbidden = true
+      if (this.allow) this.allow.opaque('too large or too deeply nested to vet')
     }
 
     spend(n) {
       this.work += n + 16
       if (this.work <= MAX_WORK) return true
-      this.forbidden = true
+      this.refuse()
       return false
     }
 
     script(src, depth) {
       if (depth > MAX_DEPTH || !this.spend(src.length)) {
-        this.forbidden = true // too deeply nested to vet
+        this.refuse() // too deeply nested to vet
         return
       }
       for (const c of this.lex(src, depth)) this.command(c, src, depth)
@@ -572,8 +582,10 @@
 
     lex(src, depth) {
       const cmds = [], vars = new Map()
-      let cur = { words: [], piped: false, herestr: [], redirs: [], heredoc: false }
+      const newCommand = (piped) => ({ words: [], piped, herestr: [], redirs: [], heredoc: false, allowRedirs: [], body: '', rawDoc: false })
+      let cur = newCommand(false)
       let b = '', w = { text: '' }, have = false, redirect = ''
+      let docs = [] // allowlist scan: here-documents waiting for the next line
 
       const endWord = () => {
         if (!have) return
@@ -590,6 +602,10 @@
           cur.words.push(...expandBraces(w))
         } else {
           cur.redirs.push(w.text)
+          if (this.allow) {
+            cur.allowRedirs.push({ op: redirect, target: w })
+            if (redirect.startsWith('<<') && redirect !== '<<<') docs.push({ word: w.text, strip: redirect.startsWith('<<-'), quoted: !!w.quoted, owner: cmds.length })
+          }
           if (w.text.includes('/dev/tcp/') || w.text.includes('/dev/udp/') || (redirect.includes('>') && RAW_DISK.test(w.text))) this.forbidden = true
         }
         redirect = ''
@@ -597,8 +613,8 @@
       }
       const endCommand = (pipe) => {
         endWord()
-        if (cur.words.length || cur.herestr.length) cmds.push(cur)
-        cur = { words: [], piped: pipe, herestr: [], redirs: [], heredoc: false }
+        if (cur.words.length || cur.herestr.length || cur.allowRedirs.length) cmds.push(cur)
+        cur = newCommand(pipe)
         redirect = ''
       }
       const add = (t) => {
@@ -607,6 +623,12 @@
       }
       const sub = (start, closer) => {
         const end = matchClose(src, start, closer)
+        if (this.allow && closer === ')' && src[start] === '(') {
+          this.allow.arithmetic(src.slice(start, end)) // $(( ... ))
+          w.dynamic = true
+          add('$()')
+          return end
+        }
         this.script(src.slice(start, end), depth + 1)
         w.dynamic = true
         add('$()')
@@ -699,7 +721,11 @@
         else if ((c === '<' || c === '>') && next === '(') i = sub(i + 2, ')')
         else if (c === '#' && !have) while (i + 1 < src.length && src[i + 1] !== '\n') i++
         else if (c === ' ' || c === '\t' || c === '\r') endWord()
-        else if (c === '\n' || c === ';' || c === '(' || c === ')') endCommand(false)
+        else if (c === '\n' && docs.length) {
+          endCommand(false)
+          i = readHeredocs(src, i, docs, cmds)
+          docs = []
+        } else if (c === '\n' || c === ';' || c === '(' || c === ')') endCommand(false)
         else if (c === '|') {
           if (next === '|') {
             endCommand(false)
@@ -729,6 +755,7 @@
     }
 
     command(c, src, depth) {
+      if (this.allow) this.allow.command(this, c, depth)
       let words = c.words
       while (words.length && (KEYWORDS.has(words[0].text) || ASSIGNMENT.test(words[0].text))) words = words.slice(1)
       if (words.length > 2 && words[0].text === 'function') {
@@ -797,7 +824,7 @@
 
     argv(words, c, src, depth) {
       if (depth > MAX_DEPTH || !this.spend(words.length)) {
-        this.forbidden = true
+        this.refuse()
         return
       }
       let name = commandName(words[0].text)
@@ -851,23 +878,514 @@
           if (i + 1 < args.length) this.code(args[i + 1].text, depth + 1)
         }
         c.herestr.forEach((h) => this.code(h, depth + 1))
-        if (c.heredoc) this.code(src, depth + 1)
+        if (c.heredoc) this.code(c.body || src, depth + 1)
       }
     }
 
     code(src, depth) {
       if (depth > MAX_DEPTH || !this.spend(src.length)) {
-        this.forbidden = true
+        this.refuse()
         return
       }
       const low = src.toLowerCase()
       if (CODE_FORBIDDEN.test(low)) this.forbidden = true
+      if (this.allow) {
+        this.allow.code(low)
+        return
+      }
       if (!CODE_SPAWNS.test(low)) return
       const lits = [...src.matchAll(CODE_STRING)].slice(0, 64).map((m) => ansiC((m[1] || '') + (m[2] || '')) + (m[3] || ''))
       lits.forEach((lit) => this.script(lit, depth + 1))
       // subprocess.run(["rm", "-rf", "/"])
       if (lits.length > 1) this.script(lits.join(' '), depth + 1)
     }
+  }
+
+  // ------------------------------------------------- command allowlist (allowlist.go)
+
+  const DATA_KEYS = new Set(['cwd', 'workdir', 'working_dir', 'working_directory', 'dir', 'directory', 'timeout', 'timeout_ms', 'description', 'reason', 'title', 'comment', 'explanation', 'purpose'])
+  const ARGV_KEYS = new Set(['args', 'argv', 'arguments', 'argument', 'params', 'parameters', 'options', 'flags'])
+  const ENV_KEYS = new Set(['env', 'environment', 'env_vars', 'envs'])
+  const SHELL_SYNTAX = '$`;|&<>()\n'
+  const hasSyntax = (t) => [...SHELL_SYNTAX].some((ch) => t.includes(ch))
+  const argvLines = (head, argv) => (argv.some(hasSyntax) ? [head + quoteAll(argv), head + argv.join(' ')] : [head + quoteAll(argv)])
+
+  // The command lines in a call's arguments (not its target or prompt context).
+  function commandTexts(target, payload) {
+    const t0 = (target || '').trim()
+    if (t0 && payload.startsWith(t0)) payload = payload.slice(t0.length)
+    const [start, , value] = findJSON(payload)
+    const texts = [], env = [], syntax = []
+    if (start < 0) {
+      if (payload.trim()) texts.push(payload.trim())
+      return [texts, env, syntax]
+    }
+    let nested = 0
+    const walk = (v, key) => {
+      key = key.toLowerCase()
+      if (DATA_KEYS.has(key)) {
+        if (typeof v === 'string' && hasSyntax(v)) syntax.push(key)
+        return
+      }
+      if (typeof v === 'string') {
+        const t = v.trim()
+        if (nested < 16 && (t.startsWith('{') || t.startsWith('['))) {
+          let inner, ok = true
+          try {
+            inner = JSON.parse(t)
+          } catch {
+            ok = false
+          }
+          if (ok) {
+            nested++
+            walk(inner, key)
+            return
+          }
+        }
+        texts.push(v)
+      } else if (Array.isArray(v)) {
+        const argv = stringList(v)
+        if (argv.length && argv.length === v.length) {
+          texts.push(...argvLines('', argv))
+          if (ARGV_KEYS.has(key)) return
+        }
+        v.forEach((item) => walk(item, key))
+      } else if (v && typeof v === 'object') {
+        const keys = Object.keys(v).sort()
+        if (ENV_KEYS.has(key)) env.push(...keys)
+        const used = new Set()
+        for (const k of keys) {
+          if (typeof v[k] !== 'string' || !COMMAND_KEYS.has(k.toLowerCase())) continue
+          for (const other of keys) {
+            if (!Array.isArray(v[other])) continue
+            const argv = stringList(v[other])
+            if (argv.length && argv.length === v[other].length) {
+              texts.push(...argvLines(v[k] + ' ', argv))
+              used.add(k).add(other)
+            }
+          }
+        }
+        for (const k of keys) if (!used.has(k) && !ENV_KEYS.has(key)) walk(v[k], k)
+      }
+    }
+    walk(value, '')
+    return [texts, env, syntax]
+  }
+
+  function readHeredocs(src, i, docs, cmds) {
+    let pos = i + 1
+    for (const d of docs) {
+      let body = ''
+      while (pos < src.length) {
+        const end = src.indexOf('\n', pos)
+        const line = end >= 0 ? src.slice(pos, end) : src.slice(pos)
+        const next = end >= 0 ? end + 1 : src.length
+        const cmp = d.strip ? line.replace(/^\t+/, '') : line
+        pos = next
+        if (cmp === d.word) break
+        body += line + '\n'
+      }
+      if (d.owner < cmds.length) {
+        cmds[d.owner].body += body
+        cmds[d.owner].rawDoc = cmds[d.owner].rawDoc || d.quoted
+      }
+    }
+    return pos - 1
+  }
+
+  const RISKY_ENV = new Set(['PATH', 'BASH_ENV', 'ENV', 'PROMPT_COMMAND', 'PS4', 'SHELLOPTS', 'BASHOPTS', 'IFS', 'CDPATH', 'PERL5OPT', 'PERL5LIB', 'PERLLIB',
+    'PYTHONSTARTUP', 'PYTHONPATH', 'PYTHONHOME', 'NODE_OPTIONS', 'NODE_PATH', 'RUBYOPT', 'RUBYLIB', 'EDITOR', 'VISUAL', 'PAGER', 'MANPAGER', 'LESSOPEN',
+    'LESSCLOSE', 'SSH_ASKPASS', 'SUDO_ASKPASS', 'JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS', 'BROWSER', 'GOFLAGS', 'ZDOTDIR', 'TAR_OPTIONS', 'GIT_SSH', 'GIT_SSH_COMMAND',
+    'GIT_EXEC_PATH', 'GIT_PAGER', 'GIT_EDITOR', 'GIT_ASKPASS', 'GIT_EXTERNAL_DIFF', 'GIT_PROXY_COMMAND', 'GIT_TEMPLATE_DIR', 'GIT_DIR'])
+  const RISKY_ENV_PREFIX = ['LD_', 'DYLD_', 'GIT_CONFIG', 'BASH_FUNC_']
+  const HARMLESS_SINKS = new Set(['/dev/null', '/dev/stdout', '/dev/stderr'])
+  const DOT_DOT = /(^|\/)\.\.(\/|$)/
+  const isDigitsJS = (t) => /^[0-9]+$/.test(t)
+
+  const unsafeArg = (a) => !!a.dynamic || a.text.includes('$') || (!a.quoted && a.text !== '' && '*?['.includes(a.text[0]))
+  function globMatch(p, s) {
+    let pi = 0, si = 0, star = -1, mark = 0
+    while (si < s.length) {
+      if (pi < p.length && (p[pi] === '?' || p[pi] === s[si]) && p[pi] !== '*') {
+        pi++
+        si++
+      } else if (pi < p.length && p[pi] === '*') {
+        star = pi
+        mark = si
+        pi++
+      } else if (star >= 0) {
+        pi = star + 1
+        mark++
+        si = mark
+      } else return false
+    }
+    while (pi < p.length && p[pi] === '*') pi++
+    return pi === p.length
+  }
+  function tokenMatch(tok, a, ended) {
+    if (unsafeArg(a)) return false
+    if (!/[*?]/.test(tok)) return a.text === tok
+    if (a.text.startsWith('-') && !tok.startsWith('-') && !ended) return false
+    if (DOT_DOT.test(a.text)) return false
+    return globMatch(tok, a.text)
+  }
+  function matchPattern(tokens, args) {
+    const rest = tokens.length > 0 && tokens[tokens.length - 1] === '...'
+    if (rest) tokens = tokens.slice(0, -1)
+    if (args.length < tokens.length || (!rest && args.length !== tokens.length)) return false
+    let ended = false
+    for (let i = 0; i < args.length; i++) {
+      const a = args[i], tok = i < tokens.length ? tokens[i] : '*'
+      if (!tokenMatch(tok, a, ended) && !(i >= tokens.length && a.text === '--' && !a.dynamic)) return false
+      if (a.text === '--' && !a.dynamic) ended = true
+    }
+    return true
+  }
+  const fields = (p) => p.split(/\s+/).filter(Boolean)
+  const argsAllowed = (rules, args) => rules.some((r) => r.args == null || r.args.some((p) => matchPattern(fields(p), args)))
+
+  const SED_EXEC = /(^|[^a-zA-Z\\])[ewW]([\t\n\f\r ]|;|$|\})|\/[a-zA-Z0-9]*[ewW][a-zA-Z0-9]*([\t\n\f\r ]|;|$|\})/
+  const GIT_CONFIG_OK = ['user.', 'color.', 'init.defaultbranch', 'pull.rebase', 'push.default', 'fetch.prune', 'advice.']
+  const VIM_FAMILY = new Set(['vi', 'vim', 'nvim', 'view', 'vimdiff', 'ex', 'rvim', 'gvim'])
+  const FIND_WRITES = new Set(['-fprint', '-fprint0', '-fprintf', '-fls'])
+  const TAR_EXEC = ['--to-command', '--checkpoint-action', '--use-compress-program', '--rsh-command', '--info-script', '--new-volume-script', '--rmt-command']
+  const SSH_EXEC_OPTS = /command|^match|^include/i
+  const AWK_FAMILY = new Set(['awk', 'gawk', 'mawk', 'nawk'])
+  const GIT_ARGS_AFTER = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace'])
+
+  function execArgs(base, args) {
+    const text = args.map((a) => a.text)
+    const hasPrefix = (...ps) => text.some((t) => ps.some((p) => t === p || t.startsWith(p + '=')))
+    if (base === 'git') {
+      let sub = '', at = -1
+      for (let i = 0; i < text.length; i++) {
+        const t = text[i]
+        if (t === '-c' || t.startsWith('--config-env') || t.startsWith('--exec-path')) return 'git -c or --exec-path'
+        if (GIT_ARGS_AFTER.has(t)) {
+          i++
+          continue
+        }
+        if (!t.startsWith('-')) {
+          sub = t
+          at = i
+          break
+        }
+      }
+      const rest = at < 0 ? [] : text.slice(at + 1)
+      if (hasPrefix('--upload-pack', '--receive-pack', '--exec', '--extcmd')) return 'git option that runs a program'
+      if (['bisect', 'submodule', 'filter-branch', 'filter-repo'].includes(sub)) {
+        if ((sub !== 'bisect' || rest.includes('run')) && (sub !== 'submodule' || rest.includes('foreach'))) return 'git ' + sub + ' runs a command'
+      } else if (['rebase', 'difftool', 'mergetool'].includes(sub)) {
+        if (rest.includes('-x')) return 'git ' + sub + ' -x'
+      } else if (['clone', 'fetch', 'pull', 'ls-remote', 'archive'].includes(sub)) {
+        if (rest.includes('-u')) return 'git ' + sub + ' -u'
+      } else if (sub === 'config') {
+        const keys = []
+        for (const t of rest) {
+          if (['--get', '--get-all', '-l', '--list', '--get-regexp'].includes(t)) return ''
+          if (!t.startsWith('-')) keys.push(t)
+        }
+        if (keys.length >= 2 && !GIT_CONFIG_OK.some((p) => keys[0].toLowerCase().startsWith(p))) return 'git config ' + keys[0]
+      }
+    } else if (base === 'tar') {
+      if (hasPrefix(...TAR_EXEC)) return 'tar option that runs a program'
+      for (let i = 0; i < text.length; i++) {
+        const t = text[i]
+        const short = t.length > 1 && t[0] === '-' && t[1] !== '-'
+        if ((short || (i === 0 && !t.startsWith('-'))) && /[IF]/.test(t)) return 'tar -I or -F'
+      }
+    } else if (base === 'rsync') {
+      if (hasPrefix('--rsh', '--rsync-path') || shortFlag(args, 'e') >= 0) return 'rsync -e'
+    } else if (base === 'zip') {
+      if (hasPrefix('-TT', '--unzip-command')) return 'zip -TT'
+    } else if (base === 'find') {
+      if (text.some((t) => FIND_WRITES.has(t))) return 'find writes a file'
+    } else if (base === 'sed') {
+      for (let i = 0; i < text.length; i++) {
+        const t = text[i]
+        if (t === '-f' || t.startsWith('--file')) return 'sed script file'
+        if ((t === '-e' || t === '--expression') && i + 1 < text.length && SED_EXEC.test(text[i + 1])) return 'sed e or w command'
+        if (t.startsWith('--expression=') && SED_EXEC.test(t.slice('--expression='.length))) return 'sed e or w command'
+        if (!t.startsWith('-') && SED_EXEC.test(t)) return 'sed e or w command'
+      }
+    } else if (AWK_FAMILY.has(base)) {
+      for (let i = 0; i < text.length; i++) {
+        const t = text[i]
+        if (t === '-f' || t.startsWith('--file')) return 'awk program file'
+        if (t === '-F' || t === '-v') i++
+        else if (!t.startsWith('-')) return t.includes('|') || t.includes('system') || t.includes('@load') ? 'awk program runs a command' : ''
+      }
+    } else if (VIM_FAMILY.has(base)) {
+      if (text.some((t) => t.startsWith('+') || ['-c', '--cmd', '-S', '-s', '-u'].includes(t))) return 'vim command option'
+    } else if (base === 'man') {
+      if (hasPrefix('-P', '--pager', '-H', '--html')) return 'man pager option'
+    } else if (base === 'ssh' || base === 'scp' || base === 'sftp') {
+      for (let i = 0; i < text.length; i++) {
+        const t = text[i]
+        if (t === '-F' || (base !== 'ssh' && t === '-S')) return base + ' program or config option'
+        if (t === '-o' && i + 1 < text.length && SSH_EXEC_OPTS.test(text[i + 1])) return base + ' -o option that runs a program'
+        if (t.startsWith('-o') && t.length > 2 && SSH_EXEC_OPTS.test(t.slice(2))) return base + ' -o option that runs a program'
+      }
+    }
+    return ''
+  }
+
+  const OPAQUE_RUNNERS = ['strace', 'ltrace', 'parallel', 'nsenter', 'unshare', 'taskset', 'chrt', 'prlimit', 'numactl', 'firejail', 'bwrap', 'systemd-run', 'sg',
+    'setpriv', 'capsh', 'valgrind', 'gdb', 'fakeroot', 'proot', 'torsocks', 'proxychains', 'proxychains4', 'unbuffer', 'expect', 'run-parts', 'start-stop-daemon',
+    'xvfb-run', 'dbus-run-session', 'daemonize', 'cgexec', 'perf']
+  const SPEC = (o) => ({ argShort: '', opaqueShort: '', scriptShort: '', describeShort: '', argLong: [], opaqueLong: [], scriptLong: [], positional: 0, assignments: false, dash: false, none: '', join: false, ...o })
+  const WRAP_SPECS = {
+    sudo: SPEC({ argShort: 'ugCDhprtUTR', opaqueShort: 'sie', argLong: ['user', 'group', 'close-from', 'chdir', 'host', 'prompt', 'role', 'type', 'other-user', 'command-timeout', 'chroot'], opaqueLong: ['shell', 'login', 'edit'] }),
+    doas: SPEC({ argShort: 'uC', opaqueShort: 's' }),
+    pkexec: SPEC({ argLong: ['user'] }),
+    env: SPEC({ argShort: 'uC', scriptShort: 'S', argLong: ['unset', 'chdir'], scriptLong: ['split-string'], assignments: true, dash: true }),
+    nice: SPEC({ argShort: 'n', argLong: ['adjustment'] }),
+    nohup: SPEC({}),
+    ionice: SPEC({ argShort: 'cnpPu' }),
+    timeout: SPEC({ argShort: 'sk', argLong: ['signal', 'kill-after'], positional: 1 }),
+    stdbuf: SPEC({ argShort: 'ioe', argLong: ['input', 'output', 'error'] }),
+    setsid: SPEC({}),
+    command: SPEC({ describeShort: 'vV' }),
+    builtin: SPEC({}),
+    exec: SPEC({ argShort: 'a' }),
+    time: SPEC({ argShort: 'fo', argLong: ['format', 'output'] }),
+    xargs: SPEC({ argShort: 'aEdILnPs', argLong: ['arg-file', 'delimiter', 'eof', 'replace', 'max-lines', 'max-args', 'max-procs', 'max-chars', 'process-slot-var'], none: 'echo' }),
+    chroot: SPEC({ argLong: ['userspec', 'groups'], positional: 1, none: 'opaque' }),
+    flock: SPEC({ argShort: 'wE', scriptShort: 'c', argLong: ['timeout', 'conflict-exit-code'], scriptLong: ['command'], positional: 1 }),
+    busybox: SPEC({}),
+    toybox: SPEC({}),
+    watch: SPEC({ argShort: 'nq', argLong: ['interval', 'equexit'], join: true }),
+    ssh: SPEC({ argShort: 'BbcDEeFIiJLlmOoPpQRSWw', positional: 1, join: true }),
+    su: SPEC({ scriptShort: 'c', argShort: 'sgG', argLong: ['shell', 'group', 'supp-group'], scriptLong: ['command'], none: 'opaque', positional: -1 }),
+    runuser: SPEC({ scriptShort: 'c', argShort: 'sgG', argLong: ['shell', 'group', 'supp-group'], scriptLong: ['command'], none: 'opaque', positional: -1 }),
+    script: SPEC({ scriptShort: 'c', argShort: 'EIOTt', argLong: ['echo', 'log-in', 'log-out', 'log-io', 'log-timing', 'logging-format'], scriptLong: ['command'], none: 'opaque', positional: -1 }),
+  }
+  for (const n of OPAQUE_RUNNERS) WRAP_SPECS[n] = SPEC({ none: 'opaque', positional: -2 })
+
+  const CODE_SPAWNS_MORE = /spawn|\bfork\b|\bexec(v|ve|vp|vpe|l|le|lp|lpe)\b|open3|%x|\bqx[\t\n\f\r ]*[({\[/|!]|\bopen\b[^;\n]*\||shell_exec|passthru|proc_open|pcntl_exec|execa|shelljs|deno\.(run|command)|startfile|syscall|\bpty\b|dlopen/
+  const CODE_DYNAMIC = /(^|[^.\w])(eval|exec|execfile|compile)[\t\n\f\r ]*\(|__import__|__builtins__|importlib|\bgetattr\b|\bglobals[\t\n\f\r ]*\(|\blocals[\t\n\f\r ]*\(|\bvars[\t\n\f\r ]*\(|\bmarshal\b|\bpickle\b|\bdill\b|\bctypes\b|\bcffi\b|b64decode|b32decode|b16decode|a85decode|decodebytes|unhexlify|fromhex|\bzlib\b|\blzma\b|\bbz2\b|\bcodecs\b|rot13|\batob\b|buffer\.from|\bfunction[\t\n\f\r ]*\([\t\n\f\r ]*['"]|new[\t\n\f\r ]+function|\bvm\.|process\.binding|instance_eval|class_eval|module_eval|\bsend[\t\n\f\r ]*\(|public_send|constantize|\bunpack\b|\bpack[\t\n\f\r ]*\(|\bchr[\t\n\f\r ]*\(|\\x[0-9a-f]{2}|\\u[0-9a-f]{4}|\\[0-7]{3}|create_function|\bassert[\t\n\f\r ]*\(|__dict__|__getattribute__|__subclasses__|__globals__|__class__|__mro__|attrgetter|methodcaller|sys\.modules|\bimport[\t\n\f\r ]*\(|constructor/
+  const REQUIRE_CALL = /\brequire[\t\n\f\r ]*\(/g
+  const REQUIRE_LITERAL = /^[\t\n\f\r ]*('[^']*'|"[^"]*")[\t\n\f\r ]*\)/
+
+  class AllowScan {
+    constructor(rules) {
+      this.rules = new Map()
+      for (const r of rules) {
+        if (!this.rules.has(r.command)) this.rules.set(r.command, [])
+        this.rules.get(r.command).push(r)
+      }
+      this.commands = new Set()
+      this.denied = new Set()
+    }
+
+    opaque(why) {
+      this.denied.add('cannot vet: ' + why)
+    }
+
+    assign(w) {
+      const eq = w.text.indexOf('=')
+      const k = w.text.slice(0, eq < 0 ? w.text.length : eq).replace(/\+$/, ''), v = eq < 0 ? '' : w.text.slice(eq + 1)
+      if (RISKY_ENV.has(k) || RISKY_ENV_PREFIX.some((p) => k.startsWith(p))) this.opaque('sets ' + k)
+      if (v.includes('[') && (v.includes('$(') || v.includes('`'))) this.opaque('a value that runs a command when evaluated')
+    }
+
+    arithmetic(body) {
+      if (body.includes('[') || body.includes('`') || body.includes('$(')) this.opaque('command substitution in arithmetic')
+    }
+
+    redirect(r) {
+      if (!r.op.includes('>')) return
+      const t = r.target
+      if (r.op.endsWith('&') && !t.dynamic && (isDigitsJS(t.text) || t.text === '-')) return
+      if (!t.dynamic && HARMLESS_SINKS.has(t.text)) return
+      this.commands.add('>')
+      const rules = this.rules.get('>') || []
+      if (!rules.length) this.denied.add('> (writes a file)')
+      else if (!argsAllowed(rules, [t])) this.denied.add('> (file not allowed)')
+    }
+
+    command(s, c, depth) {
+      for (const r of c.allowRedirs || []) this.redirect(r)
+      let words = c.words, assigned = false
+      const strip = () => {
+        while (words.length) {
+          const w = words[0]
+          if (KEYWORDS.has(w.text) && !w.quoted && !assigned) {
+            // reserved word
+          } else if (ASSIGNMENT.test(w.text)) {
+            this.assign(w)
+            assigned = true
+          } else return
+          words = words.slice(1)
+        }
+      }
+      strip()
+      if (words.length >= 2 && words[0].text === 'function' && !words[0].quoted) {
+        words = words.slice(2)
+        strip()
+      }
+      if (words.length && !words[0].quoted && !assigned) {
+        const t = words[0].text
+        if (t === 'for' || t === 'select' || t === '[[') return
+        if (t === 'done' || t === 'fi' || t === 'esac') words = words.slice(1)
+        else if (t === 'case') {
+          this.opaque('case statements')
+          return
+        }
+      }
+      if (!words.length) return
+      const inner = this.check(s, words, depth, false)
+      if (!c.body || !inner || !inner.length) return
+      const n = commandName(inner[0].text)
+      if (SHELLS.has(n)) s.script(c.body, depth + 1)
+      else if (INTERPRETER.test(n)) {
+        // argv runs the body through code()
+      } else if (!c.rawDoc && (c.body.includes('$(') || c.body.includes('`'))) this.opaque('command substitution in a here-document')
+    }
+
+    check(s, words, depth, appended) {
+      if (depth > MAX_DEPTH) {
+        this.opaque('too deeply nested to vet')
+        return null
+      }
+      const w0 = words[0]
+      if (w0.dynamic) {
+        this.opaque('a command name built at run time')
+        return null
+      }
+      if (w0.text.includes('$')) {
+        this.opaque('a command name from an unknown variable')
+        return null
+      }
+      if (!w0.quoted && w0.text !== '[' && /[*?[]/.test(w0.text)) {
+        this.opaque('a glob as a command name')
+        return null
+      }
+      const name = w0.text, args = words.slice(1)
+      this.commands.add(name)
+      const rules = this.rules.get(name) || []
+      if (!rules.length) {
+        this.denied.add(name)
+        return words
+      }
+      if (appended && !rules.some((r) => r.args == null)) this.denied.add(name + ' (arguments added by xargs)')
+      else if (!appended && !argsAllowed(rules, args)) this.denied.add(name + ' (arguments)')
+      const base = commandName(name)
+      const why = execArgs(base, args)
+      if (why) this.opaque(why)
+      const [kind, inner, script] = this.unwrap(base, args)
+      if (kind === 'opaque') this.opaque(base + ' runs a command line it cannot parse')
+      else if (kind === 'script') s.script(script, depth + 1)
+      else if (kind === 'command' && inner.length) return this.check(s, inner, depth + 1, base === 'xargs')
+      return words
+    }
+
+    unwrap(base, args) {
+      const spec = Object.prototype.hasOwnProperty.call(WRAP_SPECS, base) ? WRAP_SPECS[base] : null
+      if (!spec) return ['none']
+      if (spec.positional === -2) return ['opaque']
+      let script = '', hasScript = false, i = 0
+      options: while (i < args.length) {
+        const t = args[i].text
+        if (args[i].dynamic) return ['opaque']
+        if (t === '--') {
+          i++
+          break
+        } else if (t === '-' && spec.dash) i++
+        else if (t.startsWith('--') && t.length > 2) {
+          const body = t.slice(2), eqAt = body.indexOf('=')
+          const name = eqAt < 0 ? body : body.slice(0, eqAt), eq = eqAt >= 0
+          let val = eq ? body.slice(eqAt + 1) : ''
+          if (spec.opaqueLong.includes(name)) return ['opaque']
+          if (spec.scriptLong.includes(name)) {
+            if (!eq && i + 1 < args.length) val = args[++i].text
+            script = val
+            hasScript = true
+          } else if (spec.argLong.includes(name) && !eq) i++
+          i++
+        } else if (t.startsWith('-') && t.length > 1) {
+          const cluster = t.slice(1)
+          for (let j = 0; j < cluster.length; j++) {
+            const ch = cluster[j]
+            if (spec.opaqueShort.includes(ch)) return ['opaque']
+            if (spec.describeShort.includes(ch)) return ['none']
+            if (spec.scriptShort.includes(ch) || spec.argShort.includes(ch)) {
+              let val = cluster.slice(j + 1)
+              if (val === '' && i + 1 < args.length) val = args[++i].text
+              if (spec.scriptShort.includes(ch)) {
+                script = val
+                hasScript = true
+              }
+              break
+            }
+            if (ch >= '0' && ch <= '9') break
+          }
+          i++
+        } else {
+          if (spec.positional === -1) {
+            i++
+            continue
+          }
+          break options
+        }
+      }
+      if (spec.assignments) while (i < args.length && ASSIGNMENT.test(args[i].text)) this.assign(args[i++])
+      if (spec.positional > 0) i += spec.positional
+      const rest = i < args.length ? args.slice(i) : []
+      if (base === 'flock' && rest.length > 1 && (rest[0].text === '-c' || rest[0].text === '--command')) return ['script', null, rest[1].text]
+      if (hasScript) return ['script', null, script]
+      if (spec.positional === -1) return ['opaque']
+      if (!rest.length) {
+        if (spec.none === 'echo') return ['command', [{ text: 'echo' }]]
+        if (spec.none === 'opaque') return ['opaque']
+        return ['none']
+      }
+      if (spec.join) return ['script', null, rest.map((w) => w.text).join(' ')]
+      return ['command', rest]
+    }
+
+    code(low) {
+      if (CODE_SPAWNS.test(low) || CODE_SPAWNS_MORE.test(low)) this.opaque('code that starts a process')
+      if (CODE_DYNAMIC.test(low)) this.opaque('code built or decoded at run time')
+      for (const m of low.matchAll(REQUIRE_CALL)) {
+        if (!REQUIRE_LITERAL.test(low.slice(m.index + m[0].length))) this.opaque('code built or decoded at run time')
+      }
+    }
+  }
+
+  // An entry is "ls" or {command, args}; args undefined or null means any arguments.
+  const normalizeRules = (rules) => rules.map((r) => (typeof r === 'string' ? { command: r, args: null } : { command: r.command, args: r.args == null ? null : r.args }))
+
+  function impliedInterpreter(tool) {
+    const m = /python|ruby|perl|php/.exec(tool)
+    if (m) return m[0]
+    return /(^|[^a-z0-9])(node|nodejs|javascript|js|deno)($|[^a-z0-9])/.test(tool) ? 'node' : 'code'
+  }
+
+  // Mirrors CheckCommands: null without an allowlist or for a tool that runs no commands.
+  function checkCommands(rules, tool, target, payload) {
+    const name = String(tool || '').toLowerCase()
+    if (!Array.isArray(rules) || !commandTool(name)) return null
+    const a = new AllowScan(normalizeRules(rules))
+    const [texts, env, syntax] = commandTexts(target || '', payload || '')
+    for (const k of env) a.assign({ text: k + '=' })
+    for (const k of syntax) a.opaque('shell syntax in ' + k)
+    const sh = new ShellScan(null, a)
+    if (CODE_TOOL.test(name)) {
+      a.check(sh, [{ text: impliedInterpreter(name) }], 0, false)
+      for (const t of texts) sh.code(t, 0)
+    }
+    if (isShellTool(name)) for (const t of texts) sh.script(t, 0)
+    const sorted = (set) => [...set].sort((x, y) => (x < y ? -1 : x > y ? 1 : 0))
+    const denied = sorted(a.denied)
+    return { allowed: denied.length === 0, commands: sorted(a.commands), denied }
+  }
+
+  function commandNotAllowed(rules, check) {
+    if (!check) return false
+    if (!check.allowed) return true
+    const names = new Set(normalizeRules(rules).map((r) => r.command))
+    return check.commands.some((n) => !names.has(n))
   }
 
   const DOLLAR_TAG = /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/
@@ -1444,7 +1962,7 @@
       sh.field = field
       if (field && !rebuilt) refs.value(field, t)
       if (SQL_TOOL.test(name) && sqlTextWrites(t, 0)) found.sql_write = true
-      if (SHELL_TOOL.test(name)) sh.script(t, 0)
+      if (isShellTool(name)) sh.script(t, 0)
       if (CODE_TOOL.test(name)) sh.code(t, 0)
     })
     found.shell_forbidden = sh.forbidden
@@ -1512,7 +2030,8 @@
     const commands = canonicalCommands(payload)
     const tool = String(input.tool || '').toLowerCase()
     if (SQL_TOOL.test(tool) && !scopes.includes('sql:write') && (found.sql_write || matchesAny(SQL_WRITES, commands))) reasons.push('forbidden_sql_mutation')
-    if ((CODE_TOOL.test(tool) && found.shell_forbidden) || (SHELL_TOOL.test(tool) && (found.shell_forbidden || matchesAny(SHELL_PATTERNS, commands)))) reasons.push('forbidden_shell_pattern')
+    if ((CODE_TOOL.test(tool) && found.shell_forbidden) || (isShellTool(tool) && (found.shell_forbidden || matchesAny(SHELL_PATTERNS, commands)))) reasons.push('forbidden_shell_pattern')
+    if (commandNotAllowed(a.allowed_commands, checkCommands(a.allowed_commands, input.tool, target, payload))) reasons.push('command_not_allowed')
     if (riskRank(input.risk_level) > ceilingRank(a.max_risk)) reasons.push('risk_exceeds_agent_ceiling')
     const allow = reasons.length === 0
     return { allow, reasons, requires_council: allow && (input.risk_level === 'high' || input.risk_level === 'critical'), engine: 'embedded-rego' }
@@ -1836,5 +2355,5 @@
     }
   }
 
-  return { options, modelScore, sanitize, sanitizeOutput, redactText, matchView, classifyRisk, analyze, evaluatePolicy, Gateway, Ledger, GENESIS, goJSON }
+  return { options, modelScore, sanitize, sanitizeOutput, redactText, matchView, classifyRisk, analyze, checkCommands, evaluatePolicy, Gateway, Ledger, GENESIS, goJSON }
 })

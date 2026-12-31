@@ -148,6 +148,61 @@ test_wildcard_allows_argument_targets if {
 	}
 }
 
+# Opt-in command allowlist. These inputs are ones the gateway never sends, so they
+# live here rather than in the shared parity fixture.
+allowlist_agent := {
+	"id": "dev-agent",
+	"allowed_tools": ["*"],
+	"allowed_targets": ["*"],
+	"scopes": [],
+	"max_risk": "critical",
+	"allowed_commands": ["ls", {"command": "git", "args": ["status"]}],
+}
+
+allowlist_input := {
+	"revoked": false,
+	"tool": "bash",
+	"target": "host",
+	"payload_text": "host {\"command\":\"ls\"}",
+	"risk_level": "medium",
+	"agent": allowlist_agent,
+}
+
+test_allowlist_allows_listed_command if {
+	authz.allow with input as object.union(allowlist_input, {"command_check": {"allowed": true, "commands": ["git", "ls"], "denied": []}})
+}
+
+# Without the gateway's command_check the call cannot be vetted, so it is denied.
+test_allowlist_missing_check_denies if {
+	d := authz.decision with input as allowlist_input
+	not d.allow
+	"command_not_allowed" in d.reasons
+}
+
+test_allowlist_check_reporting_denial_denies if {
+	not authz.allow with input as object.union(allowlist_input, {"command_check": {"allowed": false, "commands": ["ls", "rm"], "denied": ["rm"]}})
+}
+
+# A name the gateway checked must still be on the list, whatever it reported.
+test_allowlist_unlisted_name_denies if {
+	not authz.allow with input as object.union(allowlist_input, {"command_check": {"allowed": true, "commands": ["ls", "rm"], "denied": []}})
+}
+
+test_allowlist_unset_needs_no_check if {
+	authz.allow with input as object.union(allowlist_input, {"agent": object.remove(allowlist_agent, ["allowed_commands"])})
+}
+
+test_allowlist_ignores_non_command_tools if {
+	authz.allow with input as object.union(allowlist_input, {"tool": "read_doc"})
+}
+
+test_execute_is_shell_like if {
+	authz.shell_tool with input as {"tool": "mcp__box__execute"}
+	authz.shell_tool with input as {"tool": "run_script"}
+	not authz.shell_tool with input as {"tool": "execute_sql"}
+	not authz.shell_tool with input as {"tool": "postgres.execute"}
+}
+
 # Shared parity fixture: policies/testdata/parity/data.json is also run against
 # evaluateEmbedded by internal/policy/parity_test.go, so OPA and the Go fallback
 # must return the same allow/reasons/requires_council for every case.

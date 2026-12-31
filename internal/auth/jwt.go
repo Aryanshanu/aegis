@@ -18,6 +18,9 @@ type AgentClaims struct {
 	AllowedTargets []string `json:"allowed_targets,omitempty"`
 	Scopes         []string `json:"scopes"`
 	MaxRisk        string   `json:"max_risk"`
+	// A pointer, so an empty allowlist ("no commands") survives omitempty while an
+	// unset one is left out of the token.
+	AllowedCommands *[]models.CommandRule `json:"allowed_commands,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -66,12 +69,13 @@ func (tm *TokenManager) MintToken(id models.AgentIdentity, ttl time.Duration) (s
 
 	now := time.Now()
 	claims := AgentClaims{
-		AgentID:        id.AgentID,
-		Role:           id.Role,
-		AllowedTools:   id.AllowedTools,
-		AllowedTargets: id.AllowedTargets,
-		Scopes:         id.Scopes,
-		MaxRisk:        maxRisk,
+		AgentID:         id.AgentID,
+		Role:            id.Role,
+		AllowedTools:    id.AllowedTools,
+		AllowedTargets:  id.AllowedTargets,
+		Scopes:          id.Scopes,
+		MaxRisk:         maxRisk,
+		AllowedCommands: commandClaim(id.AllowedCommands),
 		RegisteredClaims: jwt.RegisteredClaims{
 			ID:        jti,
 			Subject:   id.AgentID,
@@ -126,12 +130,28 @@ func (tm *TokenManager) VerifyBearer(header string) (models.AgentIdentity, error
 	}
 
 	return models.AgentIdentity{
-		AgentID:        agentID,
-		Role:           claims.Role,
-		AllowedTools:   claims.AllowedTools,
-		AllowedTargets: claims.AllowedTargets,
-		Scopes:         claims.Scopes,
-		MaxRisk:        maxRisk,
-		TokenID:        claims.ID,
+		AgentID:         agentID,
+		Role:            claims.Role,
+		AllowedTools:    claims.AllowedTools,
+		AllowedTargets:  claims.AllowedTargets,
+		Scopes:          claims.Scopes,
+		MaxRisk:         maxRisk,
+		TokenID:         claims.ID,
+		AllowedCommands: commandList(claims.AllowedCommands),
 	}, nil
+}
+
+func commandClaim(rules []models.CommandRule) *[]models.CommandRule {
+	if rules == nil {
+		return nil
+	}
+	out := append([]models.CommandRule{}, rules...)
+	return &out
+}
+
+func commandList(rules *[]models.CommandRule) []models.CommandRule {
+	if rules == nil {
+		return nil
+	}
+	return append([]models.CommandRule{}, *rules...)
 }

@@ -604,7 +604,7 @@ if errors.Is(err, aegis.ErrBlocked) {
     const a = current.agent ? agents[current.agent] : null
     if (!a) { $('scope').innerHTML = 'Sends the request without an agent token.'; return }
     const list = (xs) => xs.length ? xs.map((x) => `<code>${esc(x)}</code>`).join(' ') : '<em>any</em>'
-    $('scope').innerHTML = `${esc(a.blurb)}<br><b>Tools</b> ${list(a.allowed_tools)}<br><b>Targets</b> ${list(a.allowed_targets)}<br><b>Highest risk</b> <code>${a.max_risk}</code>${a.scopes.length ? ` <b>Scopes</b> ${list(a.scopes)}` : ''}`
+    $('scope').innerHTML = `${esc(a.blurb)}<br><b>Tools</b> ${list(a.allowed_tools)}<br><b>Targets</b> ${list(a.allowed_targets)}<br><b>Highest risk</b> <code>${a.max_risk}</code>${a.scopes.length ? ` <b>Scopes</b> ${list(a.scopes)}` : ''}${a.allowed_commands ? `<br><b>Commands</b> ${a.allowed_commands.length ? a.allowed_commands.map((c) => typeof c === 'string' ? `<code>${esc(c)}</code>` : `<code>${esc(c.command)} ${esc((c.args || []).join(' | '))}</code>`).join(' ') : '<em>none</em>'}` : ''}`
   }
 
   function setForm(req, toolOutput) {

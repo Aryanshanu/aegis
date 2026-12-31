@@ -52,7 +52,7 @@ func Analyze(tool, target, payloadText string) Analysis {
 		if sqlTool.MatchString(name) && sqlTextWrites(t, 0) {
 			a.SQLWrite = true
 		}
-		if shellTool.MatchString(name) {
+		if isShellTool(name) {
 			sh.script(t, 0)
 		}
 		if codeTool.MatchString(name) {
@@ -207,21 +207,34 @@ type command struct {
 	herestr []string // <<< operands
 	redirs  []string // other redirection operands
 	heredoc bool
+	// Filled only for an allowlist scan (allowlist.go).
+	allowRedirs []redir
+	body        string // here-document bodies
+	rawDoc      bool   // a here-document delimiter was quoted, so its body is not expanded
 }
 
 type shellScan struct {
 	forbidden bool
 	words     []string // every dequoted word, for the protected-path check
 	work      int
-	refs      *refScan // paths and hosts in the words (references.go)
-	field     string   // the argument being parsed
-	cwd       string   // the directory set by the last cd
+	refs      *refScan   // paths and hosts in the words (references.go)
+	field     string     // the argument being parsed
+	cwd       string     // the directory set by the last cd
+	allow     *allowScan // set only by CheckCommands; nil leaves the denylist scan as it was
+}
+
+// refuse marks input the parsers will not vet.
+func (s *shellScan) refuse() {
+	s.forbidden = true
+	if s.allow != nil {
+		s.allow.opaque("too large or too deeply nested to vet")
+	}
 }
 
 // spend charges n units, so nesting, "find -exec find -exec" and a=$a$a cannot run away.
 func (s *shellScan) spend(n int) bool {
 	if s.work += n + 16; s.work > maxWork {
-		s.forbidden = true
+		s.refuse()
 		return false
 	}
 	return true
@@ -230,7 +243,7 @@ func (s *shellScan) spend(n int) bool {
 // script lexes src as POSIX shell and checks every simple command in it.
 func (s *shellScan) script(src string, depth int) {
 	if depth > maxDepth || !s.spend(len(src)) {
-		s.forbidden = true // too deeply nested to vet
+		s.refuse() // too deeply nested to vet
 		return
 	}
 	for _, c := range s.lex(src, depth) {
@@ -275,7 +288,8 @@ func (s *shellScan) lex(src string, depth int) []command {
 	var b strings.Builder
 	w := word{}
 	have := false
-	redirect := "" // operator waiting for its operand
+	redirect := ""          // operator waiting for its operand
+	var docs []heredocDelim // allowlist scan: here-documents waiting for the next line
 
 	endWord := func() {
 		if !have {
@@ -296,6 +310,12 @@ func (s *shellScan) lex(src string, depth int) []command {
 			cur.words = append(cur.words, expandBraces(w)...)
 		default:
 			cur.redirs = append(cur.redirs, w.text)
+			if s.allow != nil {
+				cur.allowRedirs = append(cur.allowRedirs, redir{op: redirect, target: w})
+				if strings.HasPrefix(redirect, "<<") && redirect != "<<<" {
+					docs = append(docs, heredocDelim{word: w.text, strip: strings.HasPrefix(redirect, "<<-"), quoted: w.quoted, owner: len(cmds)})
+				}
+			}
 			if strings.Contains(w.text, "/dev/tcp/") || strings.Contains(w.text, "/dev/udp/") || (strings.Contains(redirect, ">") && rawDisk.MatchString(w.text)) {
 				s.forbidden = true
 			}
@@ -305,7 +325,7 @@ func (s *shellScan) lex(src string, depth int) []command {
 	}
 	endCommand := func(pipe bool) {
 		endWord()
-		if len(cur.words) > 0 || len(cur.herestr) > 0 {
+		if len(cur.words) > 0 || len(cur.herestr) > 0 || len(cur.allowRedirs) > 0 {
 			cmds = append(cmds, cur)
 		}
 		cur = command{piped: pipe}
@@ -314,6 +334,12 @@ func (s *shellScan) lex(src string, depth int) []command {
 	add := func(t string) { b.WriteString(t); have = true }
 	sub := func(start int, closer byte) int {
 		end := matchClose(src, start, closer)
+		if s.allow != nil && closer == ')' && start < len(src) && src[start] == '(' {
+			s.allow.arithmetic(s, src[start:end], depth+1) // $(( ... ))
+			w.dynamic = true
+			add("$()")
+			return end
+		}
 		s.script(src[start:end], depth+1)
 		w.dynamic = true
 		add("$()")
@@ -451,6 +477,10 @@ func (s *shellScan) lex(src string, depth int) []command {
 			}
 		case c == ' ' || c == '\t' || c == '\r':
 			endWord()
+		case c == '\n' && len(docs) > 0:
+			endCommand(false)
+			i = readHeredocs(src, i, docs, cmds)
+			docs = nil
 		case c == '\n' || c == ';' || c == '(' || c == ')':
 			endCommand(false)
 		case c == '|':
@@ -588,6 +618,9 @@ func shortFlag(args []word, letters string) int {
 }
 
 func (s *shellScan) command(c command, src string, depth int) {
+	if s.allow != nil {
+		s.allow.command(s, c, depth)
+	}
 	words := c.words
 	for len(words) > 0 && (keywords[words[0].text] || assignment.MatchString(words[0].text)) {
 		words = words[1:]
@@ -617,7 +650,7 @@ func (s *shellScan) command(c command, src string, depth int) {
 
 func (s *shellScan) argv(words []word, c command, src string, depth int) {
 	if depth > maxDepth || !s.spend(len(words)) {
-		s.forbidden = true
+		s.refuse()
 		return
 	}
 	name, args := commandName(words[0].text), words[1:]
@@ -722,7 +755,11 @@ func (s *shellScan) argv(words []word, c command, src string, depth int) {
 			s.code(h, depth+1)
 		}
 		if c.heredoc {
-			s.code(src, depth+1)
+			body := src
+			if c.body != "" {
+				body = c.body
+			}
+			s.code(body, depth+1)
 		}
 	}
 }
@@ -749,12 +786,16 @@ var (
 // code checks a program in Python, JavaScript, Ruby or Perl.
 func (s *shellScan) code(src string, depth int) {
 	if depth > maxDepth || !s.spend(len(src)) {
-		s.forbidden = true
+		s.refuse()
 		return
 	}
 	low := strings.ToLower(src)
 	if codeForbidden.MatchString(low) {
 		s.forbidden = true
+	}
+	if s.allow != nil {
+		s.allow.code(low)
+		return
 	}
 	if !codeSpawns.MatchString(low) {
 		return
