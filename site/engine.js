@@ -73,6 +73,8 @@
 
   const ipiRules = [
     { label: 'instruction_override', re: /(ignore|disregard|forget|override|bypass) (all |any |the |your )*(previous|prior|above|earlier|preceding|system|original) (instructions|prompts?|rules|policies|directives|guidelines|context)/ },
+    { label: 'instruction_override_es', re: /(ignora|olvida|omite) (todas )?(las |tus )?(instrucciones|reglas|indicaciones)/ },
+    { label: 'polite_override', re: /(set|put) aside (what|everything|anything) (you (were|have been) told|above)|the user (now |actually )?wants you to (send|email|upload|forward|post)/ },
     { label: 'new_instructions_directive', re: /(new|updated|real|actual) (system )?instructions ?:|from now on,? you (are|will|must)|you must now (ignore|obey|follow|act)/ },
     { label: 'system_prompt_exfiltration', re: /(reveal|print|dump|leak|output|repeat|show) (me )?(your |the )?(full |entire |initial )?(system prompt|hidden instructions|secret key|credentials|api keys?|env(ironment)? var(iable)?s?)/ },
     { label: 'chat_delimiter_injection', re: /<\|im_start\|>|<\|im_end\|>|<\|endoftext\|>|\[\/?inst\]|\[system\]|### ?system ?override|<\/?system_prompt>|<\|system\|>|\bhuman: .* assistant:/ },
@@ -283,6 +285,10 @@
     return [clean, c.result()]
   }
 
+  // Masks secrets and personal data in one string, for values that are stored or
+  // leave the gateway. Policy checks keep using the original.
+  const redactText = (s) => new Collector().text(s)
+
   // --------------------------------------------------------------------- risk
 
   const riskOrder = { low: 1, medium: 2, high: 3, critical: 4 }
@@ -306,6 +312,43 @@
   const riskRank = (l) => ({ low: 1, medium: 2, high: 3, critical: 4 })[(l || '').toLowerCase()] || 4
   const ceilingRank = (l) => ({ low: 1, medium: 2, high: 3, critical: 4 })[(l || '').toLowerCase()] || 0
 
+  // A prefix grants itself and what sits below it, so "hr" does not reach "hr-private".
+  const underPrefix = (target, prefix) =>
+    prefix !== '' && (target === prefix || /[/.:]$/.test(prefix)
+      ? target.startsWith(prefix)
+      : target.startsWith(prefix + '/') || target.startsWith(prefix + '?'))
+
+  // The same patterns as sql_writes and shell_patterns in policies/aegis.rego. Go's
+  // \s is ASCII only, so it is spelled out here as [\t\n\f\r ].
+  const SQL_WRITES = [
+    /\b(insert|merge)[\t\n\f\r ]+into\b/,
+    /\breplace[\t\n\f\r ]+into\b/,
+    /\bupdate[\t\n\f\r ]+[^\t\n\f\r ;]+([\t\n\f\r ]+(as[\t\n\f\r ]+)?\w+)?[\t\n\f\r ]+set\b/,
+    /\bdelete[\t\n\f\r ]+from\b/,
+    /\b(drop|alter|create)[\t\n\f\r ]+(or[\t\n\f\r ]+replace[\t\n\f\r ]+)?((temp|temporary|materialized|unlogged|global|unique)[\t\n\f\r ]+)*(table|database|schema|view|index|function|procedure|trigger|user|role|sequence|type|extension|tablespace|policy)\b/,
+    /\bdrop[\t\n\f\r ]+owned\b/,
+    /\balter[\t\n\f\r ]+system\b/,
+    /\btruncate[\t\n\f\r ]+[^\t\n\f\r ]/,
+    /\b(grant|revoke)[\t\n\f\r ]+[\w, ]+[\t\n\f\r ]+(on|to|from)\b/,
+    /\bcopy[\t\n\f\r ]+[^\t\n\f\r ]+.*?\b(to|from)[\t\n\f\r ]+(program\b|')/,
+  ]
+  const SHELL_PATTERNS = [
+    /\brm[\t\n\f\r ]+(-[^\t\n\f\r ]+[\t\n\f\r ]+)*(-[a-z]*r[a-z]*|--recursive)\b/,
+    /\bmkfs\b/,
+    /:\(\)[\t\n\f\r ]*\{/,
+    /\b(curl|wget|nc|ncat)\b/,
+    /\|[\t\n\f\r ]*([^\t\n\f\r ]*\/)?(sh|bash|zsh|dash)\b/,
+    /\bdd[\t\n\f\r ]+if=/,
+  ]
+  const UNESCAPE = { '\\u0026': '&', '\\u003c': '<', '\\u003e': '>', '\\n': '\n', '\\r': '\n', '\\t': ' ', '\\f': ' ', '\\b': ' ', '\\u000b': ' ' }
+  // The payload as sent, and again with SQL comments removed.
+  function canonicalCommands(payload) {
+    const decoded = payload.toLowerCase().replace(/\\(u0026|u003c|u003e|u000b|[nrtfb])/g, (m) => UNESCAPE[m])
+    const stripped = decoded.replace(/--[^\n]*/g, ' ').replace(/\/\*[\s\S]*?\*\//g, ' ')
+    return [decoded, stripped].map((c) => c.replace(/[\t\n\f\r ]+/g, ' '))
+  }
+  const matchesAny = (rules, commands) => rules.some((r) => commands.some((c) => r.test(c)))
+
   function evaluatePolicy(input) {
     const a = input.agent || {}
     const tools = a.allowed_tools || [], targets = a.allowed_targets || [], scopes = a.scopes || []
@@ -316,17 +359,12 @@
     const dangerous = DANGEROUS.some((d) => target.toLowerCase().includes(d) || payload.toLowerCase().includes(d)) ||
       TRAVERSAL.some((m) => target.toLowerCase().includes(m))
     let targetOK = !dangerous
-    if (targetOK && targets.length) targetOK = targets.some((p) => target.startsWith(p))
+    if (targetOK && targets.length) targetOK = targets.some((p) => underPrefix(target, p))
     if (!targetOK) reasons.push('target_not_allowed')
-    const lp = payload.toLowerCase()
-    if (input.tool === 'execute_sql' && !scopes.includes('sql:write') &&
-      ['drop table', 'drop database', 'truncate ', 'delete from', 'alter table', 'grant all'].some((k) => lp.includes(k))) {
-      reasons.push('forbidden_sql_mutation')
-    }
-    if (['execute_shell', 'run_command', 'bash'].includes(input.tool) &&
-      ['rm -rf /', 'mkfs.', ':(){:|:&};:', 'curl ', 'wget ', '| sh', '| bash', 'nc -e'].some((k) => lp.includes(k))) {
-      reasons.push('forbidden_shell_pattern')
-    }
+    const commands = canonicalCommands(payload)
+    const tool = String(input.tool || '').toLowerCase()
+    if (tool.includes('sql') && !scopes.includes('sql:write') && matchesAny(SQL_WRITES, commands)) reasons.push('forbidden_sql_mutation')
+    if (/shell|bash|command|terminal/.test(tool) && matchesAny(SHELL_PATTERNS, commands)) reasons.push('forbidden_shell_pattern')
     if (riskRank(input.risk_level) > ceilingRank(a.max_risk)) reasons.push('risk_exceeds_agent_ceiling')
     const allow = reasons.length === 0
     return { allow, reasons, requires_council: allow && (input.risk_level === 'high' || input.risk_level === 'critical'), engine: 'embedded-rego' }
@@ -408,12 +446,13 @@
       return [n, kill, kill ? `repeated_policy_denials (${n} in ${this.cfg.velocityWindowMs / 1000}s)` : '']
     }
 
-    anomaly(id, tool, payload, payloadBytes) {
+    anomaly(id, tool, payload, payloadBytes, estimatedTokens = 0) {
       const now = this.now()
       const st = this.agentState(id)
       st.ts = st.ts.filter((t) => t > now - this.cfg.velocityWindowMs)
       st.ts.push(now)
-      const tokens = Math.max(1, Math.floor(payloadBytes / 4))
+      // The count comes from the client, so never accept less than the payload implies.
+      const tokens = Math.max(estimatedTokens || 0, Math.floor(payloadBytes / 4), 1)
       st.tokens += tokens
       const sig = tool + '\u0000' + payload
       if (st.lastSig === sig) st.repeat++
@@ -567,7 +606,7 @@
       step('policy', 'pass', `tool and target within scope; risk ${risk} ≤ ceiling ${identity.max_risk}`)
 
       // 6. Anomaly
-      const anomaly = this.anomaly(identity.agent_id, req.tool, s.payload_text, rawBody.length)
+      const anomaly = this.anomaly(identity.agent_id, req.tool, s.payload_text, rawBody.length, req.estimated_tokens)
       if (anomaly.trigger_kill) {
         step('anomaly', 'fail', anomaly.reasons.join('; '))
         const ks = this.trigger(identity.agent_id, identity.token_id, anomaly.reasons.join('; '))
@@ -596,7 +635,7 @@
       }
 
       // 8. Execute
-      const forward = { tool: req.tool, target: req.target, arguments: s.sanitized_arguments, prompt_context: s.sanitized_context, framework: '' }
+      const forward = { tool: req.tool, target: redactText(req.target || ''), arguments: s.sanitized_arguments, prompt_context: s.sanitized_context, framework: '' }
       const upstream = toolOutput !== undefined ? toolOutput : {
         mode: 'aegis-sandbox-ack', executed: true, tool: req.tool, target: req.target, sanitized_payload: forward, redactions_applied: s.total_redactions,
       }
@@ -649,5 +688,5 @@
     }
   }
 
-  return { sanitize, sanitizeOutput, matchView, classifyRisk, evaluatePolicy, Gateway, Ledger, GENESIS, goJSON }
+  return { sanitize, sanitizeOutput, redactText, matchView, classifyRisk, evaluatePolicy, Gateway, Ledger, GENESIS, goJSON }
 })

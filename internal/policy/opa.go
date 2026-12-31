@@ -195,12 +195,12 @@ func evaluateEmbedded(in opaInput) models.PolicyDecision {
 		reasons = append(reasons, "target_not_allowed")
 	}
 
-	command := canonicalCommand(in.PayloadText)
+	commands := canonicalCommands(in.PayloadText)
 	tool := strings.ToLower(in.Tool)
-	if strings.Contains(tool, "sql") && !slices.Contains(in.Agent.Scopes, "sql:write") && matchesAny(sqlWrites, command) {
+	if strings.Contains(tool, "sql") && !slices.Contains(in.Agent.Scopes, "sql:write") && matchesAny(sqlWrites, commands) {
 		reasons = append(reasons, "forbidden_sql_mutation")
 	}
-	if shellTool.MatchString(tool) && matchesAny(shellPatterns, command) {
+	if shellTool.MatchString(tool) && matchesAny(shellPatterns, commands) {
 		reasons = append(reasons, "forbidden_shell_pattern")
 	}
 
@@ -234,7 +234,8 @@ func underPrefix(target, prefix string) bool {
 	if prefix == "" {
 		return false
 	}
-	if target == prefix || strings.HasSuffix(prefix, "/") {
+	// A prefix ending in a delimiter ("hr/", "analytics.", "s3:") names a namespace.
+	if target == prefix || strings.ContainsRune("/.:", rune(prefix[len(prefix)-1])) {
 		return strings.HasPrefix(target, prefix)
 	}
 	return strings.HasPrefix(target, prefix+"/") || strings.HasPrefix(target, prefix+"?")
@@ -246,7 +247,9 @@ var sqlWrites = compileAll(
 	`\breplace\s+into\b`,
 	`\bupdate\s+[^\s;]+(\s+(as\s+)?\w+)?\s+set\b`,
 	`\bdelete\s+from\b`,
-	`\b(drop|alter|create)\s+(or\s+replace\s+)?(table|database|schema|view|index|function|procedure|trigger|user|role)\b`,
+	`\b(drop|alter|create)\s+(or\s+replace\s+)?((temp|temporary|materialized|unlogged|global|unique)\s+)*(table|database|schema|view|index|function|procedure|trigger|user|role|sequence|type|extension|tablespace|policy)\b`,
+	`\bdrop\s+owned\b`,
+	`\balter\s+system\b`,
 	`\btruncate\s+\S`,
 	`\b(grant|revoke)\s+[\w, ]+\s+(on|to|from)\b`,
 	`\bcopy\s+\S+.*?\b(to|from)\s+(program\b|')`,
@@ -257,15 +260,18 @@ var shellPatterns = compileAll(
 	`\bmkfs\b`,
 	`:\(\)\s*\{`,
 	`\b(curl|wget|nc|ncat)\b`,
-	`\|\s*(sh|bash|zsh|dash)\b`,
+	`\|\s*(\S*/)?(sh|bash|zsh|dash)\b`,
 	`\bdd\s+if=`,
 )
 
 var (
-	shellTool   = regexp.MustCompile(`shell|bash|command|terminal`)
-	jsonEscapes = regexp.MustCompile(`\\[ntr]`)
-	sqlComments = regexp.MustCompile(`/\*.*?\*/`)
-	spaceRuns   = regexp.MustCompile(`\s+`)
+	shellTool     = regexp.MustCompile(`shell|bash|command|terminal`)
+	blockComments = regexp.MustCompile(`(?s)/\*.*?\*/`)
+	lineComments  = regexp.MustCompile(`--[^\n]*`)
+	spaceRuns     = regexp.MustCompile(`\s+`)
+	// Undo the escaping json.Marshal applies, so "a\u0026\u0026curl" reads as "a&&curl".
+	jsonUnescape = strings.NewReplacer(`\u0026`, "&", `\u003c`, "<", `\u003e`, ">",
+		`\n`, "\n", `\r`, "\n", `\t`, " ", `\f`, " ", `\b`, " ", `\u000b`, " ")
 )
 
 func compileAll(patterns ...string) []*regexp.Regexp {
@@ -276,16 +282,19 @@ func compileAll(patterns ...string) []*regexp.Regexp {
 	return out
 }
 
-func matchesAny(rules []*regexp.Regexp, s string) bool {
-	return slices.ContainsFunc(rules, func(r *regexp.Regexp) bool { return r.MatchString(s) })
+func matchesAny(rules []*regexp.Regexp, commands []string) bool {
+	return slices.ContainsFunc(rules, func(r *regexp.Regexp) bool {
+		return slices.ContainsFunc(commands, r.MatchString)
+	})
 }
 
-// canonicalCommand lower-cases, turns JSON-escaped newlines and SQL comments into
-// spaces and collapses runs of space, so spacing tricks do not change the match.
-func canonicalCommand(s string) string {
-	s = jsonEscapes.ReplaceAllString(strings.ToLower(s), " ")
-	s = sqlComments.ReplaceAllString(s, " ")
-	return spaceRuns.ReplaceAllString(s, " ")
+// canonicalCommands returns the lower-cased payload twice: as sent, and with SQL
+// comments removed, so a comment marker inside a string literal cannot hide the
+// statement after it. Both collapse runs of space.
+func canonicalCommands(s string) []string {
+	decoded := jsonUnescape.Replace(strings.ToLower(s))
+	stripped := blockComments.ReplaceAllString(lineComments.ReplaceAllString(decoded, " "), " ")
+	return []string{spaceRuns.ReplaceAllString(decoded, " "), spaceRuns.ReplaceAllString(stripped, " ")}
 }
 
 // containsTraversal mirrors the ".." / "%2e" dangerous_system_target rule in policies/aegis.rego.

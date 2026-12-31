@@ -50,7 +50,7 @@ The [project site](https://aryanshanu.github.io/aegis/) runs Aegis's rules in yo
 | **Agents promoting themselves** | An agent can raise its own risk label but never lower it, and can't choose where traffic is forwarded. Redirects are never followed. |
 | **Hallucinated or malicious actions** | Risky calls go to a council of different models (OpenAI, Anthropic, Mistral, Ollama) plus a deterministic skeptic. One veto blocks the call, and a judge that times out counts as a veto. |
 | **Runaway agents** | Velocity limits, loop detection, token budgets, behaviour drift and repeated denials all trip a kill switch that revokes the agent *and the exact token it used*. On Kubernetes, its pods are cut off at the network layer. |
-| **Covering tracks** | Append-only PostgreSQL ledger with a SHA-256 chain over every field. `GET /v1/audit/verify` proves nothing was edited, removed or reordered. |
+| **Covering tracks** | Append-only PostgreSQL ledger with a SHA-256 chain over every field. `GET /v1/audit/verify` checks the newest 500 records held by that gateway for edits, gaps and reordering. |
 
 Everything fails closed. If OPA, Redis or a judge model is down, calls are denied, not waved through.
 
@@ -169,7 +169,14 @@ Each of these was allowed before and now has a test:
 | The same SQL through a differently named SQL tool | denied |
 | `rm -fr /`, `cat x\|sh` | denied |
 | Scope `hr` reaching `hr-private` | denied |
+| `echo hi&&curl ...`, which arrives JSON-escaped | denied |
+| SQL hidden by a line comment, a form feed, or comment markers inside string literals | denied |
+| `DROP SEQUENCE`, `DROP MATERIALIZED VIEW`, `ALTER SYSTEM` by a read-only agent | denied |
+| A secret in the target string being written to the audit ledger | masked |
+| A kill that fires while the request is still being decided | the tool does not run |
 | Override instructions in Spanish or polite English | detected |
+
+A scope that ends in `/`, `.` or `:` covers everything under it; any other scope covers that exact target and its `/` and `?` children. An empty `allowed_targets` places no limit on the target beyond the protected system paths.
 
 Pattern rules can still be worded around. Use a read-only database account and a sandbox as well.
 

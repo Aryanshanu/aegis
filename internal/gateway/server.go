@@ -277,7 +277,7 @@ func (s *Server) handleIntercept(w http.ResponseWriter, r *http.Request) {
 			ksEvent := s.killswitch.Trigger(r.Context(), agent.AgentID, agent.TokenID, why, map[string]any{
 				"event_id":          eventID,
 				"tool":              req.Tool,
-				"target":            req.Target,
+				"target":            sanitizer.Redact(req.Target),
 				"policy":            policyDec,
 				"denials_in_window": n,
 			})
@@ -297,7 +297,7 @@ func (s *Server) handleIntercept(w http.ResponseWriter, r *http.Request) {
 		ksEvent := s.killswitch.Trigger(r.Context(), agent.AgentID, agent.TokenID, strings.Join(anomalyRep.Reasons, "; "), map[string]any{
 			"event_id": eventID,
 			"tool":     req.Tool,
-			"target":   req.Target,
+			"target":   sanitizer.Redact(req.Target),
 			"anomaly":  anomalyRep,
 		})
 		resp := s.finalize(r.Context(), eventID, start, agent.AgentID, req, risk, string(rawBody), outcome{Verdict: models.VerdictKillSwitch, Allowed: false, Status: http.StatusTooManyRequests, Reasons: anomalyRep.Reasons, Sanitized: &sanitized, Policy: &policyDec, Anomaly: &anomalyRep, KillSwitch: &ksEvent})
@@ -315,13 +315,20 @@ func (s *Server) handleIntercept(w http.ResponseWriter, r *http.Request) {
 			ksEvent := s.killswitch.Trigger(r.Context(), agent.AgentID, agent.TokenID, reason, map[string]any{
 				"event_id": eventID,
 				"tool":     req.Tool,
-				"target":   req.Target,
+				"target":   sanitizer.Redact(req.Target),
 				"council":  dec,
 			})
 			resp := s.finalize(r.Context(), eventID, start, agent.AgentID, req, risk, string(rawBody), outcome{Verdict: models.VerdictVetoed, Allowed: false, Status: http.StatusForbidden, Reasons: []string{reason}, Sanitized: &sanitized, Policy: &policyDec, Anomaly: &anomalyRep, Council: councilDec, KillSwitch: &ksEvent})
 			writeJSON(w, resp.StatusCode, resp)
 			return
 		}
+	}
+
+	// The kill switch may have fired while policy or the council was deciding.
+	if revoked, why := s.killswitch.IsRevoked(r.Context(), agent.AgentID, agent.TokenID); revoked {
+		resp := s.finalize(r.Context(), eventID, start, agent.AgentID, req, risk, string(rawBody), outcome{Verdict: models.VerdictKillSwitch, Allowed: false, Status: http.StatusForbidden, Reasons: []string{"agent_isolated: " + why}, Sanitized: &sanitized, Policy: &policyDec, Anomaly: &anomalyRep, Council: councilDec})
+		writeJSON(w, resp.StatusCode, resp)
+		return
 	}
 
 	// Step 7: Execute (Forward sanitized request to upstream or return sandboxed execution confirmation)
@@ -474,13 +481,16 @@ func (s *Server) finalize(
 		s.quarantines.Add(1)
 	}
 
+	// The ledger and logs outlive the request, so secrets in a target are masked there.
+	loggedTarget := sanitizer.Redact(req.Target)
+
 	auditEv := models.AuditEvent{
 		EventID:             eventID,
 		Timestamp:           start.UTC(),
 		AgentID:             agentID,
 		SessionID:           req.SessionID,
 		Tool:                req.Tool,
-		Target:              req.Target,
+		Target:              loggedTarget,
 		RiskLevel:           risk,
 		Verdict:             verdict,
 		StatusCode:          statusCode,
@@ -507,7 +517,7 @@ func (s *Server) finalize(
 		level = slog.LevelWarn
 	}
 	slog.Log(ctx, level, "aegis decision",
-		"event_id", eventID, "agent_id", agentID, "tool", req.Tool, "target", req.Target,
+		"event_id", eventID, "agent_id", agentID, "tool", req.Tool, "target", loggedTarget,
 		"verdict", verdict, "status", statusCode, "risk", risk, "latency_ms", latencyMs,
 		"reasons", reasons, "redactions", redCount, "kill_switch", ksEvent != nil, "output_quarantined", o.Quarantine)
 

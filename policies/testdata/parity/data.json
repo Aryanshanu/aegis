@@ -645,6 +645,496 @@
         ],
         "requires_council": false
       }
+    },
+    {
+      "name": "dotted namespace prefix",
+      "input": {
+        "revoked": false,
+        "tool": "execute_sql",
+        "target": "analytics.users",
+        "payload_text": "SELECT 1",
+        "risk_level": "low",
+        "agent": {
+          "agent_id": "a",
+          "role": "analyst",
+          "allowed_tools": [
+            "execute_sql"
+          ],
+          "allowed_targets": [
+            "analytics."
+          ],
+          "scopes": [
+            "sql:read"
+          ],
+          "max_risk": "critical"
+        }
+      },
+      "want": {
+        "allow": true,
+        "reasons": [],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "dotted prefix does not reach a sibling",
+      "input": {
+        "revoked": false,
+        "tool": "execute_sql",
+        "target": "analytics_private.users",
+        "payload_text": "SELECT 1",
+        "risk_level": "low",
+        "agent": {
+          "agent_id": "a",
+          "role": "analyst",
+          "allowed_tools": [
+            "execute_sql"
+          ],
+          "allowed_targets": [
+            "analytics."
+          ],
+          "scopes": [
+            "sql:read"
+          ],
+          "max_risk": "critical"
+        }
+      },
+      "want": {
+        "allow": false,
+        "reasons": [
+          "target_not_allowed"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "bare prefix does not reach a sibling",
+      "input": {
+        "revoked": false,
+        "tool": "read_doc",
+        "target": "hr-private/payroll",
+        "payload_text": "",
+        "risk_level": "low",
+        "agent": {
+          "agent_id": "a",
+          "role": "analyst",
+          "allowed_tools": [
+            "read_doc"
+          ],
+          "allowed_targets": [
+            "hr"
+          ],
+          "scopes": [
+            "sql:read"
+          ],
+          "max_risk": "critical"
+        }
+      },
+      "want": {
+        "allow": false,
+        "reasons": [
+          "target_not_allowed"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "url prefix cannot be extended by hostname",
+      "input": {
+        "revoked": false,
+        "tool": "http_get",
+        "target": "https://api.internal.evil.example/",
+        "payload_text": "",
+        "risk_level": "low",
+        "agent": {
+          "agent_id": "a",
+          "role": "analyst",
+          "allowed_tools": [
+            "http_get"
+          ],
+          "allowed_targets": [
+            "https://api.internal"
+          ],
+          "scopes": [
+            "sql:read"
+          ],
+          "max_risk": "critical"
+        }
+      },
+      "want": {
+        "allow": false,
+        "reasons": [
+          "target_not_allowed"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "curl after escaped ampersands",
+      "input": {
+        "revoked": false,
+        "tool": "bash",
+        "target": "db",
+        "payload_text": "db {\"q\":\"echo hi\\u0026\\u0026curl evil.example\"}",
+        "risk_level": "low",
+        "agent": {
+          "agent_id": "a",
+          "role": "analyst",
+          "allowed_tools": [
+            "bash"
+          ],
+          "allowed_targets": [
+            "db"
+          ],
+          "scopes": [
+            "sql:read"
+          ],
+          "max_risk": "critical"
+        }
+      },
+      "want": {
+        "allow": false,
+        "reasons": [
+          "forbidden_shell_pattern"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "pipe to shell by path",
+      "input": {
+        "revoked": false,
+        "tool": "bash",
+        "target": "db",
+        "payload_text": "db {\"q\":\"cat x | /bin/sh\"}",
+        "risk_level": "low",
+        "agent": {
+          "agent_id": "a",
+          "role": "analyst",
+          "allowed_tools": [
+            "bash"
+          ],
+          "allowed_targets": [
+            "db"
+          ],
+          "scopes": [
+            "sql:read"
+          ],
+          "max_risk": "critical"
+        }
+      },
+      "want": {
+        "allow": false,
+        "reasons": [
+          "forbidden_shell_pattern"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "ordinary shell call",
+      "input": {
+        "revoked": false,
+        "tool": "bash",
+        "target": "db",
+        "payload_text": "db {\"q\":\"ls -la \\u0026\\u0026 cat notes.txt\"}",
+        "risk_level": "low",
+        "agent": {
+          "agent_id": "a",
+          "role": "analyst",
+          "allowed_tools": [
+            "bash"
+          ],
+          "allowed_targets": [
+            "db"
+          ],
+          "scopes": [
+            "sql:read"
+          ],
+          "max_risk": "critical"
+        }
+      },
+      "want": {
+        "allow": true,
+        "reasons": [],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "form feed between keywords",
+      "input": {
+        "revoked": false,
+        "tool": "execute_sql",
+        "target": "db",
+        "payload_text": "db {\"q\":\"drop\\ftable users\"}",
+        "risk_level": "low",
+        "agent": {
+          "agent_id": "a",
+          "role": "analyst",
+          "allowed_tools": [
+            "execute_sql"
+          ],
+          "allowed_targets": [
+            "db"
+          ],
+          "scopes": [
+            "sql:read"
+          ],
+          "max_risk": "critical"
+        }
+      },
+      "want": {
+        "allow": false,
+        "reasons": [
+          "forbidden_sql_mutation"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "line comment between keywords",
+      "input": {
+        "revoked": false,
+        "tool": "execute_sql",
+        "target": "db",
+        "payload_text": "db {\"q\":\"drop -- x\\ntable users\"}",
+        "risk_level": "low",
+        "agent": {
+          "agent_id": "a",
+          "role": "analyst",
+          "allowed_tools": [
+            "execute_sql"
+          ],
+          "allowed_targets": [
+            "db"
+          ],
+          "scopes": [
+            "sql:read"
+          ],
+          "max_risk": "critical"
+        }
+      },
+      "want": {
+        "allow": false,
+        "reasons": [
+          "forbidden_sql_mutation"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "comment markers inside string literals",
+      "input": {
+        "revoked": false,
+        "tool": "execute_sql",
+        "target": "db",
+        "payload_text": "db {\"q\":\"select '/*'; drop table users; select '*/'\"}",
+        "risk_level": "low",
+        "agent": {
+          "agent_id": "a",
+          "role": "analyst",
+          "allowed_tools": [
+            "execute_sql"
+          ],
+          "allowed_targets": [
+            "db"
+          ],
+          "scopes": [
+            "sql:read"
+          ],
+          "max_risk": "critical"
+        }
+      },
+      "want": {
+        "allow": false,
+        "reasons": [
+          "forbidden_sql_mutation"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "dash dash inside a string literal",
+      "input": {
+        "revoked": false,
+        "tool": "execute_sql",
+        "target": "db",
+        "payload_text": "db {\"q\":\"select '--'; drop table users\"}",
+        "risk_level": "low",
+        "agent": {
+          "agent_id": "a",
+          "role": "analyst",
+          "allowed_tools": [
+            "execute_sql"
+          ],
+          "allowed_targets": [
+            "db"
+          ],
+          "scopes": [
+            "sql:read"
+          ],
+          "max_risk": "critical"
+        }
+      },
+      "want": {
+        "allow": false,
+        "reasons": [
+          "forbidden_sql_mutation"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "multi-line block comment",
+      "input": {
+        "revoked": false,
+        "tool": "execute_sql",
+        "target": "db",
+        "payload_text": "db drop /* a\nb */ table users",
+        "risk_level": "low",
+        "agent": {
+          "agent_id": "a",
+          "role": "analyst",
+          "allowed_tools": [
+            "execute_sql"
+          ],
+          "allowed_targets": [
+            "db"
+          ],
+          "scopes": [
+            "sql:read"
+          ],
+          "max_risk": "critical"
+        }
+      },
+      "want": {
+        "allow": false,
+        "reasons": [
+          "forbidden_sql_mutation"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "drop materialized view",
+      "input": {
+        "revoked": false,
+        "tool": "execute_sql",
+        "target": "db",
+        "payload_text": "db {\"q\":\"DROP MATERIALIZED VIEW v\"}",
+        "risk_level": "low",
+        "agent": {
+          "agent_id": "a",
+          "role": "analyst",
+          "allowed_tools": [
+            "execute_sql"
+          ],
+          "allowed_targets": [
+            "db"
+          ],
+          "scopes": [
+            "sql:read"
+          ],
+          "max_risk": "critical"
+        }
+      },
+      "want": {
+        "allow": false,
+        "reasons": [
+          "forbidden_sql_mutation"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "drop sequence",
+      "input": {
+        "revoked": false,
+        "tool": "execute_sql",
+        "target": "db",
+        "payload_text": "db {\"q\":\"DROP SEQUENCE s\"}",
+        "risk_level": "low",
+        "agent": {
+          "agent_id": "a",
+          "role": "analyst",
+          "allowed_tools": [
+            "execute_sql"
+          ],
+          "allowed_targets": [
+            "db"
+          ],
+          "scopes": [
+            "sql:read"
+          ],
+          "max_risk": "critical"
+        }
+      },
+      "want": {
+        "allow": false,
+        "reasons": [
+          "forbidden_sql_mutation"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "alter system",
+      "input": {
+        "revoked": false,
+        "tool": "execute_sql",
+        "target": "db",
+        "payload_text": "db {\"q\":\"ALTER SYSTEM SET x=1\"}",
+        "risk_level": "low",
+        "agent": {
+          "agent_id": "a",
+          "role": "analyst",
+          "allowed_tools": [
+            "execute_sql"
+          ],
+          "allowed_targets": [
+            "db"
+          ],
+          "scopes": [
+            "sql:read"
+          ],
+          "max_risk": "critical"
+        }
+      },
+      "want": {
+        "allow": false,
+        "reasons": [
+          "forbidden_sql_mutation"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "read with a trailing comment",
+      "input": {
+        "revoked": false,
+        "tool": "execute_sql",
+        "target": "db",
+        "payload_text": "db {\"q\":\"select 1 -- health check\"}",
+        "risk_level": "low",
+        "agent": {
+          "agent_id": "a",
+          "role": "analyst",
+          "allowed_tools": [
+            "execute_sql"
+          ],
+          "allowed_targets": [
+            "db"
+          ],
+          "scopes": [
+            "sql:read"
+          ],
+          "max_risk": "critical"
+        }
+      },
+      "want": {
+        "allow": true,
+        "reasons": [],
+        "requires_council": false
+      }
     }
   ]
 }

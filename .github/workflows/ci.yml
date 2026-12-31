@@ -27,8 +27,10 @@ jobs:
           if [ -n "$unformatted" ]; then echo "Run gofmt on:"; echo "$unformatted"; exit 1; fi
       - name: Go Vet & Test
         run: |
-          go vet ./...
-          go test -race -coverprofile=coverage.out ./...
+          set -o pipefail
+          go vet ./... 2>&1 | tee vet.log || { head -10 vet.log | sed 's/^/::error::/'; exit 1; }
+          go test -race -coverprofile=coverage.out ./... 2>&1 | tee test.log || {
+            grep -E '^(--- FAIL|FAIL|panic:)|_test\.go:[0-9]+:' test.log | head -10 | sed 's/^/::error::/'; exit 1; }
           go tool cover -func=coverage.out | tail -1
       - name: Staticcheck
         if: matrix.go == 'stable'
@@ -83,6 +85,12 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U aegis -d aegis_audit"
           --health-interval 5s --health-timeout 3s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -98,6 +106,10 @@ jobs:
         env:
           AEGIS_TEST_POSTGRES_DSN: postgres://aegis:aegis_ci_password@localhost:5432/aegis_audit?sslmode=disable
         run: go test -race -v -run TestPostgresLedger ./internal/audit
+      - name: Kill switch across replicas against real Redis
+        env:
+          AEGIS_TEST_REDIS_ADDR: localhost:6379
+        run: go test -race -v -run TestRestoreReachesEveryReplica ./internal/killswitch
 
   helm:
     runs-on: ubuntu-latest
@@ -137,7 +149,10 @@ jobs:
       - name: Check Rego formatting
         run: test -z "$(opa fmt -l ./policies)"
       - name: Run Rego Policy Tests (includes OPA/Go parity fixture)
-        run: opa test ./policies -v
+        run: |
+          set -o pipefail
+          opa test ./policies -v 2>&1 | tee opa.log || {
+            grep -E 'FAIL|ERROR|rror:|parity failures' opa.log | head -10 | sed 's/^/::error::/'; exit 1; }
 
   web-build:
     runs-on: ubuntu-latest

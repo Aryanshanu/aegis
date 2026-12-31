@@ -755,7 +755,7 @@ if errors.Is(err, aegis.ErrBlocked) {
   const canHash = !!(window.crypto && crypto.subtle)
   async function record(r) {
     if (!canHash || r.error) return
-    await ledger.record({ event_id: r.event_id, timestamp: r.timestamp, agent_id: r.agent_id, tool: r.tool, target: r.target || '', risk_level: r.risk_level, verdict: r.verdict, status_code: r.status_code, reasons: r.reasons || [] })
+    await ledger.record({ event_id: r.event_id, timestamp: r.timestamp, agent_id: r.agent_id, tool: r.tool, target: E.redactText(r.target || ''), risk_level: r.risk_level, verdict: r.verdict, status_code: r.status_code, reasons: r.reasons || [] })
     renderChain()
   }
   function renderChain(broken = -1, tampered = -1) {

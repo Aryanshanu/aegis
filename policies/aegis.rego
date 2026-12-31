@@ -41,8 +41,10 @@ under_prefix(target, prefix) if {
 	target == prefix
 }
 
+# A prefix that ends in a delimiter ("hr/", "analytics.", "s3:") names a namespace.
 under_prefix(target, prefix) if {
-	endswith(prefix, "/")
+	some delimiter in ["/", ".", ":"]
+	endswith(prefix, delimiter)
 	startswith(target, prefix)
 }
 
@@ -74,15 +76,24 @@ dangerous_system_target if {
 	regex.match(`\x00`, input.target)
 }
 
-# Lower-case; JSON-escaped newlines and SQL comments become spaces.
-command := regex.replace(regex.replace(regex.replace(lower(input.payload_text), `\\[ntr]`, " "), `/\*.*?\*/`, " "), `\s+`, " ")
+# The payload is matched twice: as sent, and with SQL comments removed. A comment
+# marker inside a string literal therefore cannot hide the statement after it.
+unescaped := regex.replace(regex.replace(regex.replace(lower(input.payload_text), `\\u0026`, "&"), `\\u003c`, "<"), `\\u003e`, ">")
+
+decoded := regex.replace(regex.replace(unescaped, `\\[nr]`, "\n"), `\\([tfb]|u000b)`, " ")
+
+commands contains regex.replace(decoded, `\s+`, " ")
+
+commands contains regex.replace(regex.replace(regex.replace(decoded, `--[^\n]*`, " "), `(?s)/\*.*?\*/`, " "), `\s+`, " ")
 
 sql_writes := [
 	`\b(insert|merge)\s+into\b`,
 	`\breplace\s+into\b`,
 	`\bupdate\s+[^\s;]+(\s+(as\s+)?\w+)?\s+set\b`,
 	`\bdelete\s+from\b`,
-	`\b(drop|alter|create)\s+(or\s+replace\s+)?(table|database|schema|view|index|function|procedure|trigger|user|role)\b`,
+	`\b(drop|alter|create)\s+(or\s+replace\s+)?((temp|temporary|materialized|unlogged|global|unique)\s+)*(table|database|schema|view|index|function|procedure|trigger|user|role|sequence|type|extension|tablespace|policy)\b`,
+	`\bdrop\s+owned\b`,
+	`\balter\s+system\b`,
 	`\btruncate\s+\S`,
 	`\b(grant|revoke)\s+[\w, ]+\s+(on|to|from)\b`,
 	`\bcopy\s+\S+.*?\b(to|from)\s+(program\b|')`,
@@ -93,7 +104,7 @@ shell_patterns := [
 	`\bmkfs\b`,
 	`:\(\)\s*\{`,
 	`\b(curl|wget|nc|ncat)\b`,
-	`\|\s*(sh|bash|zsh|dash)\b`,
+	`\|\s*(\S*/)?(sh|bash|zsh|dash)\b`,
 	`\bdd\s+if=`,
 ]
 
@@ -101,12 +112,14 @@ forbidden_sql_mutation if {
 	contains(lower(input.tool), "sql")
 	not "sql:write" in input.agent.scopes
 	some pattern in sql_writes
+	some command in commands
 	regex.match(pattern, command)
 }
 
 forbidden_shell_pattern if {
 	regex.match(`shell|bash|command|terminal`, lower(input.tool))
 	some pattern in shell_patterns
+	some command in commands
 	regex.match(pattern, command)
 }
 

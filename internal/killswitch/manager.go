@@ -20,7 +20,12 @@ type revocationRecord struct {
 	Reason    string
 	RevokedAt time.Time
 	DumpID    string
+	// shared is true once Redis holds the revocation, so another replica can lift it.
+	shared bool
 }
+
+func revokedKey(agentID string) string  { return "aegis:revoked:" + agentID }
+func restoredKey(agentID string) string { return "aegis:restored:" + agentID }
 
 // Manager performs sub-50ms agent credential revocation, isolation signaling, and forensic dumps.
 type Manager struct {
@@ -52,15 +57,15 @@ func (m *Manager) IsRevoked(ctx context.Context, agentID, tokenID string) (bool,
 	rec, ok := m.revoked[agentID]
 	jrec, jok := m.jtis[tokenID]
 	m.mu.RUnlock()
-	if ok {
-		return true, rec.Reason
-	}
 	if tokenID != "" && jok {
 		return true, "token_revoked: " + jrec.Reason
 	}
+	if ok && (m.rdb == nil || !rec.shared) {
+		return true, rec.Reason
+	}
 
 	if m.rdb != nil {
-		keys := []string{fmt.Sprintf("aegis:revoked:%s", agentID)}
+		keys := []string{revokedKey(agentID), restoredKey(agentID)}
 		if tokenID != "" {
 			keys = append(keys, fmt.Sprintf("aegis:revoked_jti:%s", tokenID))
 		}
@@ -70,13 +75,25 @@ func (m *Manager) IsRevoked(ctx context.Context, agentID, tokenID string) (bool,
 			slog.Error("killswitch: revocation state unavailable, denying", "agent_id", agentID, "err", err)
 			return true, "revocation_state_unavailable"
 		}
-		if v, ok := vals[0].(string); ok && v != "" {
+		if v, found := vals[0].(string); found && v != "" {
 			return true, v
 		}
-		if len(vals) > 1 {
-			if v, ok := vals[1].(string); ok && v != "" {
+		if len(vals) > 2 {
+			if v, found := vals[2].(string); found && v != "" {
 				return true, "token_revoked: " + v
 			}
+		}
+		if ok {
+			// Lift the local record only on an explicit restore, never merely because
+			// the revocation key is gone (a flushed Redis must not free an agent).
+			if vals[1] == nil {
+				return true, rec.Reason
+			}
+			m.mu.Lock()
+			if cur, still := m.revoked[agentID]; still && cur.DumpID == rec.DumpID {
+				delete(m.revoked, agentID)
+			}
+			m.mu.Unlock()
 		}
 	}
 	return false, ""
@@ -102,8 +119,18 @@ func (m *Manager) Trigger(ctx context.Context, agentID, tokenID, reason string, 
 
 	// 2. Persist revocation & broadcast isolation signal to standalone killswitch daemons via Redis
 	if m.rdb != nil {
-		if err := m.rdb.Set(ctx, fmt.Sprintf("aegis:revoked:%s", agentID), reason, 0).Err(); err != nil {
+		pipe := m.rdb.TxPipeline()
+		pipe.Del(ctx, restoredKey(agentID))
+		pipe.Set(ctx, revokedKey(agentID), reason, 0)
+		if _, err := pipe.Exec(ctx); err != nil {
 			slog.Error("killswitch: could not share revocation with other replicas", "agent_id", agentID, "err", err)
+		} else {
+			m.mu.Lock()
+			if cur, ok := m.revoked[agentID]; ok && cur.DumpID == dumpID {
+				cur.shared = true
+				m.revoked[agentID] = cur
+			}
+			m.mu.Unlock()
 		}
 		if tokenID != "" {
 			_ = m.rdb.Set(ctx, fmt.Sprintf("aegis:revoked_jti:%s", tokenID), reason, 0).Err()
@@ -162,7 +189,12 @@ func (m *Manager) Restore(ctx context.Context, agentID string) {
 	m.mu.Unlock()
 
 	if m.rdb != nil {
-		_ = m.rdb.Del(ctx, fmt.Sprintf("aegis:revoked:%s", agentID)).Err()
+		pipe := m.rdb.TxPipeline()
+		pipe.Set(ctx, restoredKey(agentID), "1", 0)
+		pipe.Del(ctx, revokedKey(agentID))
+		if _, err := pipe.Exec(ctx); err != nil {
+			slog.Error("killswitch: could not share restore with other replicas", "agent_id", agentID, "err", err)
+		}
 	}
 }
 

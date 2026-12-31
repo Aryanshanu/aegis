@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- SQL and shell rules cover write statements and command forms they missed, including ones hidden by JSON escaping or SQL comments.
+- A target prefix grants a namespace only when it ends in `/`, `.` or `:`; `hr` no longer reaches `hr-private`.
+- Secrets in a target are masked in the audit ledger, logs and forensic dumps.
+- Revocation is re-checked before the tool runs; a restore now reaches every replica that shares Redis.
+- A client-supplied token count can no longer lower the token budget charge.
+- Revocations no longer expire after 24 hours.
+
 ## 1.1.0 (2026-12-14)
 
 ### Security
