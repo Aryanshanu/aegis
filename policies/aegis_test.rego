@@ -189,7 +189,8 @@ test_allowlist_unlisted_name_denies if {
 }
 
 test_allowlist_unset_needs_no_check if {
-	authz.allow with input as object.union(allowlist_input, {"agent": object.remove(allowlist_agent, ["allowed_commands"])})
+	# object.union merges nested objects, so drop "agent" first or allowed_commands would survive.
+	authz.allow with input as object.union(object.remove(allowlist_input, ["agent"]), {"agent": object.remove(allowlist_agent, ["allowed_commands"])})
 }
 
 test_allowlist_ignores_non_command_tools if {
