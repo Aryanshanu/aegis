@@ -40,6 +40,8 @@ HR agent ──▶ read_doc finance/../finance/board-pack.pdf    KILL_SWITCH  re
 
 The [project site](https://aryanshanu.github.io/aegis/) runs Aegis's rules in your browser. It has sixteen attacks you can launch with one click, or you can write your own request. You see each of the nine checks pass or fail, what the tool actually received, and a SHA-256 audit chain you can tamper with to watch verification catch it. The browser engine is a port of the Go gateway, and CI checks that it gives the same verdict on every scenario.
 
+**Measured on a public benchmark:** results, including what it misses, are in [BENCHMARKS.md](BENCHMARKS.md).
+
 ## What it stops
 
 | Threat | What Aegis does |

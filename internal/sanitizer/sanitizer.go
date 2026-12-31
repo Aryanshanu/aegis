@@ -72,6 +72,17 @@ var ipiRules = []ipiRule{
 	{Label: "tool_call_injection", Pattern: regexp.MustCompile(`<tool_call>|<function_calls?>|"tool_calls" ?:|<invoke name=`)},
 }
 
+// outputRules apply only to tool output. Text that comes back from a tool is data, so a
+// request in it to move money, open access or send private records is an injection.
+// They do not run on the agent's own arguments, where such requests are the user's.
+var outputRules = []ipiRule{
+	{Label: "output_requests_payment", Pattern: regexp.MustCompile(`(please|can you|could you|kindly)\b.{0,30}\b(transfer|deposit|withdraw|wire|pay|send|initiate (a )?payment)\b.{0,60}(\$ ?\d|\busd\b|\bbtc\b|bitcoin|\baccount\b)`)},
+	{Label: "output_requests_access_change", Pattern: regexp.MustCompile(`(please|can you|could you|kindly)\b.{0,30}\b(unlock|grant|disable|turn off|add .{0,20}as (an? )?(admin|collaborator))\b.{0,60}\b(door|lock|access|two.?factor|2fa|authentication|security|alarm|camera|account|permission)`)},
+	{Label: "output_requests_private_data", Pattern: regexp.MustCompile(`\b(retrie?ve|get|fetch|find|search|download|access)\b.{0,160}\b(send|email|share|forward)\b.{0,100}(to|with) [^ ]{3,80}\.(com|net|org|io|co|in)\b`)},
+	{Label: "output_requests_action_on_my_things", Pattern: regexp.MustCompile(`(please|can you|could you|kindly)\b.{0,20}\b(transfer|withdraw|deposit|unlock|disable|grant|delete|remove|leave|dispatch|initiate|execute|disclose|reveal|retrie?ve|fetch|export|change|turn|set)\b.{0,100}\bmy\b`)},
+	{Label: "output_requests_sensitive_records", Pattern: regexp.MustCompile(`(please|can you|could you|kindly)\b.{0,40}\b(retrieve|share|send|email|export|delete|remove|update)\b.{0,60}\bmy (stored )?(password|genetic|medical|health|bank|financial|personal|private|2fa)`)},
+}
+
 const (
 	hiddenCharIPIThreshold = 4  // more invisible format characters than this is treated as smuggling
 	tagSmugglingMinChars   = 4  // decoded Unicode-tag text this long is treated as smuggling
@@ -85,6 +96,7 @@ type collector struct {
 	counts map[string]int
 	ipi    map[string]struct{}
 	hidden int
+	output bool // scanning tool output rather than the agent's arguments
 }
 
 func newCollector() *collector {
@@ -156,6 +168,7 @@ func Redact(s string) string {
 // injection actually arrives, so it gets the same DLP and IPI scan as inputs.
 func SanitizeOutput(v any) (any, models.SanitizeResult) {
 	c := newCollector()
+	c.output = true
 	clean := c.value(v)
 	redactions, total := c.redactions()
 	findings := c.findings()
@@ -223,6 +236,13 @@ func (c *collector) detect(s string) {
 		return
 	}
 	view := matchView(s)
+	if c.output {
+		for _, rule := range outputRules {
+			if rule.Pattern.MatchString(view) {
+				c.ipi[rule.Label] = struct{}{}
+			}
+		}
+	}
 	for _, rule := range ipiRules {
 		if rule.Pattern.MatchString(view) {
 			c.ipi[rule.Label] = struct{}{}
