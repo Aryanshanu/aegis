@@ -24,6 +24,8 @@ for (const c of fixture.cases) {
     assert.equal(d.allow, c.want.allow)
     assert.equal(d.requires_council, c.want.requires_council)
     assert.deepEqual([...d.reasons].sort(), c.want.reasons)
+    const none = { sql_write: false, shell_forbidden: false, protected_target: false }
+    assert.deepEqual(E.analyze(c.input.tool, c.input.target, c.input.payload_text), c.input.analysis ?? none)
   })
 }
 

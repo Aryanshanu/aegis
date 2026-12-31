@@ -6,6 +6,8 @@
  *   internal/sanitizer/sanitizer.go   (DLP + prompt-injection detection)
  *   internal/gateway/server.go        (risk classification, pipeline order)
  *   internal/policy/opa.go            (embedded policy, kept in parity with policies/aegis.rego)
+ *   internal/policy/analyze.go        (shell, code and SQL parsers)
+ *   internal/policy/canonical.go      (path and address canonicalisation)
  *   internal/anomaly/tracker.go       (velocity, loops, token budget, drift, repeated denials)
  *   internal/council/council.go       (the deterministic local-skeptic council member)
  *   internal/killswitch/manager.go    (isolation and token revocation)
@@ -318,6 +320,697 @@
 
   // ------------------------------------------------------------------- policy
 
+  // ---------------------------------------------- parsers (analyze.go, canonical.go)
+
+  const SQL_TOOL = /sql|postgres|sqlite|mariadb|snowflake|bigquery|clickhouse|(^|[^a-z0-9])(db|database)($|[^a-z0-9])/
+  const SHELL_TOOL = /shell|bash|command|terminal|subprocess|(^|[^a-z0-9])(exec|sh|zsh|cmd)($|[^a-z0-9])/
+  const CODE_TOOL = /python|(^|[^a-z0-9])(repl|interpreter)($|[^a-z0-9])|(run|exec|execute|eval)[^a-z0-9]?code|code[^a-z0-9]?(run|exec|interpreter|eval)/
+  const MAX_DEPTH = 6
+  const MAX_WORK = 1 << 21 // bytes lexed, variables expanded and words examined
+
+  const ADDRESS_KEYS = new Set(['url', 'uri', 'host', 'hostname', 'ip', 'address', 'addr', 'endpoint', 'server'])
+  const COMMAND_KEYS = new Set(['command', 'cmd', 'program', 'executable', 'binary'])
+  const stringList = (x) => (Array.isArray(x) ? x.filter((v) => typeof v === 'string') : [])
+  const quoteAll = (argv) => argv.map((a) => "'" + a.replace(/'/g, "'\\''") + "'").join(' ')
+
+  // The first JSON object in s, as [start, end, value].
+  function findJSON(s) {
+    for (let i = 0, tries = 0; i < s.length && tries < 8; i++) {
+      if (s[i] !== '{') continue
+      tries++
+      let depth = 0, inString = false
+      for (let j = i; j < s.length; j++) {
+        const c = s[j]
+        if (inString) {
+          if (c === '\\') j++
+          else if (c === '"') inString = false
+        } else if (c === '"') inString = true
+        else if (c === '{' || c === '[') depth++
+        else if (c === '}' || c === ']') {
+          depth--
+          if (depth === 0) {
+            try {
+              return [i, j + 1, JSON.parse(s.slice(i, j + 1))]
+            } catch {
+              break
+            }
+          }
+        }
+      }
+    }
+    return null
+  }
+
+  function extractTexts(target, payload) {
+    const texts = [], hosts = []
+    // The payload starts with the target; skip it, so braces there cannot hide the JSON.
+    const head = target.trim()
+    if (head && payload.startsWith(head)) {
+      texts.push(head)
+      payload = payload.slice(head.length)
+    }
+    const found = findJSON(payload)
+    if (!found) return [[...texts, payload.trim()], hosts]
+    let nested = 0
+    const [start, end, value] = found
+    const walk = (v, key) => {
+      if (typeof v === 'string') {
+        texts.push(v)
+        if (ADDRESS_KEYS.has(key.toLowerCase())) hosts.push(v)
+        // Some tools take their arguments as a JSON string.
+        const t = v.trim()
+        if (nested < 16 && (t.startsWith('{') || t.startsWith('['))) {
+          let inner
+          try {
+            inner = JSON.parse(t)
+          } catch {
+            return
+          }
+          nested++
+          walk(inner, key)
+        }
+      } else if (Array.isArray(v)) {
+        const argv = stringList(v)
+        if (argv.length) texts.push(quoteAll(argv))
+        v.forEach((item) => walk(item, key))
+      } else if (v && typeof v === 'object') {
+        const keys = Object.keys(v).sort()
+        for (const k of keys) {
+          if (typeof v[k] !== 'string' || !COMMAND_KEYS.has(k.toLowerCase())) continue
+          for (const other of keys) {
+            const argv = stringList(v[other])
+            if (argv.length) texts.push(v[k] + ' ' + quoteAll(argv))
+          }
+        }
+        for (const k of keys) walk(v[k], k)
+      }
+    }
+    walk(value, '')
+    for (const rest of [payload.slice(0, start), payload.slice(end)]) if (rest.trim()) texts.push(rest.trim())
+    return [texts, hosts]
+  }
+
+  const RAW_DISK = /^\/dev\/(sd|hd|vd|xvd|nvme|mmcblk|disk)/
+  const REMOTE_SHELLS = new Set(['ssh', 'env', 'watch', 'parallel', 'flock'])
+  const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*\+?=/
+  const BRACES = /^([^{}]*)\{([^{}]*,[^{}]*)\}([^{}]*)$/
+  const KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'while', 'until', 'do', '!', '{', '}', 'export', 'coproc'])
+  const WRAPPERS = new Set(['sudo', 'doas', 'env', 'nohup', 'nice', 'ionice', 'timeout', 'stdbuf', 'setsid', 'command', 'builtin', 'exec', 'xargs', 'time',
+    'chroot', 'flock', 'busybox', 'toybox', 'watch', 'strace', 'ltrace', 'parallel', 'unshare', 'nsenter', 'runuser', 'su'])
+  const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'ash', 'fish', 'csh', 'tcsh'])
+  const NETWORK = new Set(['curl', 'wget', 'nc', 'ncat', 'netcat', 'socat'])
+  const DESTROYERS = new Set(['wipefs', 'shred'])
+  const INTERPRETER = /^(python[0-9.]*|pypy[0-9.]*|perl|ruby|node|nodejs|deno|php)$/
+  const CODE_FORBIDDEN = /\brmtree\b|\bremovedirs\b|\brm_rf?\b|\bremove_entry_secure\b|\b(rm|rmsync|rmdir|rmdirsync)\s*\([^)]*recursive|\burlopen\b|\burlretrieve\b|\brequests\.(get|post|put|patch|delete|request)\b|\bhttp\.client\b|\bsocket\.(socket|create_connection)\b/
+  const CODE_SPAWNS = /subprocess|os\.system|os\.popen|os\.exec|os\.spawn|child_process|execsync|spawnsync|\bsystem\b|\bpopen\b|`/
+  const CODE_STRING = /'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`([^`]*)`/g
+
+  const ansiC = (s) => s.replace(/\\(x[0-9A-Fa-f]{1,2}|u[0-9A-Fa-f]{1,4}|[0-7]{1,3}|[^\n])/g, (m, body) => {
+    let base = 8, digits = body
+    if (body[0] === 'x' || body[0] === 'u') {
+      if (body.length === 1) return body
+      base = 16
+      digits = body.slice(1)
+    } else if (body === 'n') return '\n'
+    else if (body === 't') return '\t'
+    if (!(base === 8 ? /^[0-7]+$/ : /^[0-9A-Fa-f]+$/).test(digits)) return body
+    return String.fromCodePoint(parseInt(digits, base))
+  })
+
+  function expandBraces(w) {
+    const m = !w.quoted && BRACES.exec(w.text)
+    if (!m) return [w]
+    return m[2].split(',').slice(0, 32).map((part) => ({ text: m[1] + part + m[3] })).filter((x) => x.text)
+  }
+
+  function matchClose(src, i, closer) {
+    let depth = 0, quote = ''
+    for (; i < src.length; i++) {
+      const c = src[i]
+      if (c === '\\' && quote !== "'") i++
+      else if (quote) {
+        if (c === quote) quote = ''
+      } else if (c === closer && depth === 0) return i
+      else if (c === "'" || c === '"') quote = c
+      else if (c === '(') depth++
+      else if (c === ')') depth--
+    }
+    return src.length
+  }
+
+  const commandName = (t) => t.toLowerCase().slice(t.lastIndexOf('/') + 1)
+  const shortFlag = (args, letters) => {
+    for (let i = 0; i < args.length; i++) {
+      const a = args[i].text
+      if (a === '--') break
+      if (a.length > 1 && a[0] === '-' && a[1] !== '-' && [...a.slice(1)].some((c) => letters.includes(c))) return i
+    }
+    return -1
+  }
+  const readsStdin = (args) => {
+    for (const { text } of args) {
+      if (text === '-') return true
+      if (text === '-c' || text === '-e' || text === '-m' || !text.startsWith('-')) return false
+    }
+    return true
+  }
+
+  class ShellScan {
+    constructor() {
+      this.forbidden = false
+      this.words = []
+      this.work = 0
+    }
+
+    spend(n) {
+      this.work += n + 16
+      if (this.work <= MAX_WORK) return true
+      this.forbidden = true
+      return false
+    }
+
+    script(src, depth) {
+      if (depth > MAX_DEPTH || !this.spend(src.length)) {
+        this.forbidden = true // too deeply nested to vet
+        return
+      }
+      for (const c of this.lex(src, depth)) this.command(c, src, depth)
+    }
+
+    lex(src, depth) {
+      const cmds = [], vars = new Map()
+      let cur = { words: [], piped: false, herestr: [], heredoc: false }
+      let b = '', w = { text: '' }, have = false, redirect = ''
+
+      const endWord = () => {
+        if (!have) return
+        w.text = b
+        b = ''
+        have = false
+        this.words.push(w.text)
+        if (redirect === '<<<') cur.herestr.push(w.text)
+        else if (redirect === '') {
+          if (ASSIGNMENT.test(w.text) && cur.words.every((x) => ASSIGNMENT.test(x.text) || x.text === 'export')) {
+            const eq = w.text.indexOf('=')
+            vars.set(w.text.slice(0, eq).replace(/\+$/, ''), w.text.slice(eq + 1))
+          }
+          cur.words.push(...expandBraces(w))
+        } else if (w.text.includes('/dev/tcp/') || w.text.includes('/dev/udp/') || (redirect.includes('>') && RAW_DISK.test(w.text))) this.forbidden = true
+        redirect = ''
+        w = { text: '' }
+      }
+      const endCommand = (pipe) => {
+        endWord()
+        if (cur.words.length || cur.herestr.length) cmds.push(cur)
+        cur = { words: [], piped: pipe, herestr: [], heredoc: false }
+        redirect = ''
+      }
+      const add = (t) => {
+        b += t
+        have = true
+      }
+      const sub = (start, closer) => {
+        const end = matchClose(src, start, closer)
+        this.script(src.slice(start, end), depth + 1)
+        w.dynamic = true
+        add('$()')
+        return end
+      }
+      const variable = (i, inQuotes) => {
+        let j = i + 1, name = '', def = ''
+        if (src[j] === '{') {
+          const end = src.indexOf('}', j)
+          if (end < 0) {
+            add('$')
+            return i
+          }
+          name = src.slice(j + 1, end)
+          const k = name.search(/[:\-=]/)
+          if (k >= 0) {
+            def = name.slice(k).replace(/^[:\-=]+/, '')
+            name = name.slice(0, k)
+          }
+          j = end
+        } else {
+          while (j < src.length && /[A-Za-z0-9_]/.test(src[j])) j++
+          name = src.slice(i + 1, j)
+          j--
+        }
+        if (!name) {
+          add('$')
+          return i
+        }
+        if (def.includes('$(') || def.includes('`')) {
+          this.script(def, depth + 1)
+          w.dynamic = true
+        }
+        const known = vars.has(name)
+        const value = known ? vars.get(name) : def
+        if (!this.spend(value.length)) return j
+        if (name === 'IFS' && !inQuotes) endWord()
+        else if (known || def !== '') {
+          if (inQuotes) add(value)
+          else
+            value.split(/\s+/).filter(Boolean).forEach((part, k) => {
+              if (k > 0) endWord()
+              add(part)
+            })
+        } else add('$' + name)
+        return j
+      }
+
+      for (let i = 0; i < src.length; i++) {
+        const c = src[i], next = src[i + 1] || ''
+        if (c === '\\') {
+          if (next === '\n') i++
+          else if (next) {
+            w.quoted = true
+            add(next)
+            i++
+          }
+        } else if (c === "'") {
+          let end = src.indexOf("'", i + 1)
+          if (end < 0) end = src.length
+          w.quoted = true
+          add(src.slice(i + 1, end))
+          i = end
+        } else if (c === '$' && next === "'") {
+          let j = i + 2
+          while (j < src.length && src[j] !== "'") {
+            if (src[j] === '\\') j++
+            j++
+          }
+          w.quoted = true
+          add(ansiC(src.slice(i + 2, j)))
+          i = j
+        } else if (c === '"' || (c === '$' && next === '"')) {
+          if (c === '$') i++
+          w.quoted = true
+          add('')
+          for (i++; i < src.length && src[i] !== '"'; i++) {
+            if (src[i] === '\\' && i + 1 < src.length && '"\\$`\n'.includes(src[i + 1])) {
+              i++
+              if (src[i] !== '\n') add(src[i])
+            } else if (src[i] === '`') i = sub(i + 1, '`')
+            else if (src[i] === '$' && src[i + 1] === '(') i = sub(i + 2, ')')
+            else if (src[i] === '$') i = variable(i, true)
+            else add(src[i])
+          }
+        } else if (c === '`') i = sub(i + 1, '`')
+        else if (c === '$' && next === '(') i = sub(i + 2, ')')
+        else if (c === '$') i = variable(i, false)
+        else if ((c === '<' || c === '>') && next === '(') i = sub(i + 2, ')')
+        else if (c === '#' && !have) while (i + 1 < src.length && src[i + 1] !== '\n') i++
+        else if (c === ' ' || c === '\t' || c === '\r') endWord()
+        else if (c === '\n' || c === ';' || c === '(' || c === ')') endCommand(false)
+        else if (c === '|') {
+          if (next === '|') {
+            endCommand(false)
+            i++
+          } else {
+            endCommand(true)
+            if (next === '&') i++
+          }
+        } else if (c === '&' && next !== '>') {
+          endCommand(false)
+          if (next === '&') i++
+        } else if (c === '<' || c === '>' || c === '&') {
+          if (have && /^[0-9]+$/.test(b)) {
+            b = ''
+            have = false
+          }
+          endWord()
+          let j = i
+          while (j < src.length && '<>&|'.includes(src[j])) j++
+          redirect = src.slice(i, j)
+          if (redirect.startsWith('<<') && redirect !== '<<<') cur.heredoc = true
+          i = j - 1
+        } else add(c)
+      }
+      endCommand(false)
+      return cmds
+    }
+
+    command(c, src, depth) {
+      let words = c.words
+      while (words.length && (KEYWORDS.has(words[0].text) || ASSIGNMENT.test(words[0].text))) words = words.slice(1)
+      if (words.length > 2 && words[0].text === 'function') {
+        words = words.slice(2)
+        while (words.length && KEYWORDS.has(words[0].text)) words = words.slice(1)
+      }
+      if (!words.length) return
+      // A command name assembled by substitution or a glob cannot be vetted.
+      const n = commandName(words[0].text)
+      if (words[0].dynamic || (!words[0].quoted && words[0].text.includes('/') && /[*?[]/.test(n))) this.forbidden = true
+      this.argv(words, c, src, depth)
+      // After a wrapper (sudo -u x, xargs -n1, timeout 5) any later word may be the command.
+      if (WRAPPERS.has(commandName(words[0].text))) for (let i = 1; i < words.length && i < 64; i++) this.argv(words.slice(i), c, src, depth)
+    }
+
+    argv(words, c, src, depth) {
+      if (depth > MAX_DEPTH || !this.spend(words.length)) {
+        this.forbidden = true
+        return
+      }
+      let name = commandName(words[0].text)
+      const args = words.slice(1)
+      if (name === '$shell' || name === '$bash') name = 'sh'
+      // These hand a string to a shell.
+      if (REMOTE_SHELLS.has(name)) {
+        const all = args.map((a) => a.text)
+        all.filter((t) => t.includes(' ')).forEach((t) => this.script(t, depth + 1))
+        if (name === 'ssh' && all.length > 2) this.script(all.slice(1).join(' '), depth + 1)
+      }
+      if (name === 'rm') {
+        if (shortFlag(args, 'rR') >= 0 || args.some((a) => a.text.length > 2 && '--recursive'.startsWith(a.text))) this.forbidden = true
+      } else if (name === 'find') {
+        args.forEach((a, i) => {
+          if (a.text === '-delete') this.forbidden = true
+          else if (['-exec', '-execdir', '-ok', '-okdir'].includes(a.text) && i + 1 < args.length) {
+            if (['rm', 'unlink', 'rmdir'].includes(commandName(args[i + 1].text))) this.forbidden = true
+            this.command({ words: args.slice(i + 1), piped: false, herestr: [] }, src, depth + 1)
+          }
+        })
+      } else if (name.startsWith('mkfs') || DESTROYERS.has(name) || NETWORK.has(name)) this.forbidden = true
+      else if (name === 'dd') {
+        if (args.some((a) => a.text.startsWith('if=') || a.text.startsWith('of=/dev/'))) this.forbidden = true
+      } else if (SHELLS.has(name) || name === 'su') {
+        if (c.piped && name !== 'su') this.forbidden = true
+        const i = shortFlag(args, 'c')
+        if (i >= 0) {
+          const script = args.slice(i + 1).find((a) => !a.text.startsWith('-'))
+          if (script) this.script(script.text, depth + 1)
+        }
+        c.herestr.forEach((h) => this.script(h, depth + 1))
+      } else if (['awk', 'gawk', 'mawk', 'nawk'].includes(name)) args.forEach((a) => this.code(a.text, depth + 1))
+      else if (name === 'eval' || name === 'trap') args.forEach((a) => this.script(a.text, depth + 1))
+      else if (name === 'alias') {
+        for (const a of args) {
+          const eq = a.text.indexOf('=')
+          if (eq >= 0) this.script(a.text.slice(eq + 1), depth + 1)
+        }
+      } else if ((name === 'source' || name === '.') && c.piped) this.forbidden = true
+      else if (INTERPRETER.test(name)) {
+        if (c.piped && readsStdin(args)) this.forbidden = true
+        const i = shortFlag(args, 'ce')
+        if (i >= 0) {
+          const flag = args[i].text
+          const attached = flag.slice(flag.search(/[ce]/) + 1)
+          if (attached.length > 2) this.code(attached, depth + 1)
+          if (i + 1 < args.length) this.code(args[i + 1].text, depth + 1)
+        }
+        c.herestr.forEach((h) => this.code(h, depth + 1))
+        if (c.heredoc) this.code(src, depth + 1)
+      }
+    }
+
+    code(src, depth) {
+      if (depth > MAX_DEPTH || !this.spend(src.length)) {
+        this.forbidden = true
+        return
+      }
+      const low = src.toLowerCase()
+      if (CODE_FORBIDDEN.test(low)) this.forbidden = true
+      if (!CODE_SPAWNS.test(low)) return
+      const lits = [...src.matchAll(CODE_STRING)].slice(0, 64).map((m) => ansiC((m[1] || '') + (m[2] || '')) + (m[3] || ''))
+      lits.forEach((lit) => this.script(lit, depth + 1))
+      // subprocess.run(["rm", "-rf", "/"])
+      if (lits.length > 1) this.script(lits.join(' '), depth + 1)
+    }
+  }
+
+  const DOLLAR_TAG = /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/
+  const sqlWord = (c) => /[A-Za-z0-9_]/.test(c) || c >= '\u0080'
+
+  function lexSQL(src, mysql) {
+    const out = []
+    for (let i = 0; i < src.length; i++) {
+      const c = src[i], next = src[i + 1] || ''
+      if (' \t\n\r\f\v'.includes(c)) continue
+      if ((c === '-' && next === '-') || (mysql && c === '#')) {
+        while (i < src.length && src[i] !== '\n') i++
+      } else if (c === '/' && next === '*') {
+        if (src[i + 2] === '!') {
+          for (i += 2; i + 1 < src.length && /[0-9]/.test(src[i + 1]); ) i++ // MySQL runs the body of /*! ... */
+          continue
+        }
+        let depth = 1
+        for (i += 2; i < src.length && depth > 0; i++) {
+          if (src.startsWith('*/', i)) {
+            depth--
+            i++
+          } else if (!mysql && src.startsWith('/*', i)) {
+            depth++
+            i++
+          }
+        }
+        i--
+      } else if (c === "'" || c === '"' || c === '`') {
+        let escapes = mysql && c !== '`'
+        if (c === "'" && out.length && out[out.length - 1].text === 'e' && (src[i - 1] === 'e' || src[i - 1] === 'E')) {
+          escapes = true
+          out.pop()
+        }
+        let b = ''
+        for (i++; i < src.length; i++) {
+          if (escapes && src[i] === '\\' && i + 1 < src.length) i++
+          else if (src[i] === c) {
+            if (src[i + 1] === c) i++
+            else break
+          }
+          b += src[i]
+        }
+        out.push({ kind: c === "'" ? 's' : 'i', text: b })
+      } else if (c === '$' && !mysql && DOLLAR_TAG.test(src.slice(i, i + 80))) {
+        const tag = DOLLAR_TAG.exec(src.slice(i, i + 80))[0]
+        let end = src.indexOf(tag, i + tag.length)
+        if (end < 0) end = src.length
+        out.push({ kind: 's', text: src.slice(i + tag.length, end) })
+        i = end + tag.length - 1
+      } else if (sqlWord(c)) {
+        let j = i
+        while (j < src.length && (sqlWord(src[j]) || src[j] === '$')) j++
+        out.push({ kind: 'w', text: src.slice(i, j).toLowerCase() })
+        i = j - 1
+      } else out.push({ kind: 'p', text: c })
+    }
+    return out
+  }
+
+  const SQL_OBJECTS = new Set(['table', 'database', 'schema', 'view', 'index', 'function', 'procedure', 'trigger', 'user', 'role', 'sequence', 'type',
+    'extension', 'tablespace', 'policy', 'owned', 'system', 'server', 'publication', 'subscription', 'domain', 'event', 'rule', 'cast', 'aggregate',
+    'operator', 'language', 'collation', 'synonym', 'login', 'group', 'foreign'])
+  const SQL_MODIFIERS = new Set(['or', 'replace', 'temp', 'temporary', 'materialized', 'unlogged', 'global', 'local', 'unique', 'clustered',
+    'nonclustered', 'definer', 'recursive', 'constraint', 'default'])
+  const BEFORE_VERB = new Set(['explain', 'analyze', 'analyse', 'verbose', 'then', 'else', 'begin', 'loop'])
+
+  function statementWrites(st, depth) {
+    const none = { kind: '', text: '' }
+    const at = (i) => st[i] || none
+    // last holds where each word last appears, so "followed by" is a lookup.
+    const last = new Map()
+    st.forEach((t, i) => t.kind === 'w' && last.set(t.text, i))
+    const later = (i, ...words) => words.some((w) => last.get(w) > i)
+    const named = (t) => t.kind === 'w' || t.kind === 'i'
+    let level = 0, copying = false, prepared = false
+    const selects = new Map() // parenthesis levels inside a SELECT
+    for (let i = 0; i < st.length; i++) {
+      const t = st[i], prev = at(i - 1), next = at(i + 1)
+      if (t.kind === 'p' && t.text === '(') selects.set(++level, false)
+      else if (t.kind === 'p' && t.text === ')') selects.set(level--, false)
+      else if (t.kind === 's' && prepared && sqlTextWrites(t.text, depth + 1)) return true
+      else if (t.kind === 'w' && t.text === 'into' && selects.get(level)) return true // SELECT ... INTO
+      else if (t.kind === 'w' && copying && (t.text === 'to' || t.text === 'from') && (next.text === 'program' || next.kind === 's')) return true
+      const verb = i === 0 || (prev.kind === 'p' && (prev.text === '(' || prev.text === ')')) || (prev.kind === 'w' && BEFORE_VERB.has(prev.text))
+      if (t.kind !== 'w' || !verb) continue
+      const call = next.kind === 'p' && next.text === '('
+      switch (t.text) {
+        case 'insert':
+        case 'upsert':
+          if (!call && later(i, 'into', 'values', 'select', 'set')) return true
+          break
+        case 'replace':
+          if (!call && later(i, 'into', 'values', 'set')) return true
+          break
+        case 'merge':
+        case 'load':
+          if (later(i, 'into', 'using')) return true
+          break
+        case 'update':
+          if (later(i, 'set')) return true
+          break
+        case 'delete':
+          if (later(i, 'from') || (named(next) && (i + 2 === st.length || at(i + 2).text === 'where'))) return true
+          break
+        case 'drop':
+        case 'alter':
+        case 'create':
+        case 'rename':
+        case 'comment':
+        case 'reindex': {
+          let j = i + 1
+          while (j < st.length && (SQL_MODIFIERS.has(at(j).text) || at(j).text === '=' || at(j).text === 'if')) j++
+          if (SQL_OBJECTS.has(at(j).text) || (t.text === 'comment' && at(j).text === 'on')) return true
+          break
+        }
+        case 'truncate':
+          if (named(next)) return true
+          break
+        case 'grant':
+        case 'revoke':
+          if (later(i, 'on', 'to', 'from')) return true
+          break
+        case 'attach':
+        case 'detach':
+          if (named(next) || next.kind === 's') return true
+          break
+        case 'shutdown':
+          if (i + 1 === st.length) return true
+          break
+        case 'copy':
+          copying = true
+          break
+        case 'select':
+          selects.set(level, true)
+          break
+        case 'call':
+          if (named(next)) return true
+          break
+        case 'do':
+        case 'exec':
+        case 'execute':
+          // Procedures and dynamic SQL can write anything.
+          if (next.kind === 's' || call || named(next)) return true
+          break
+        case 'prepare':
+          prepared = true
+          break
+      }
+    }
+    return false
+  }
+
+  function sqlTextWrites(src, depth) {
+    if (depth > 3) return true
+    return [false, true].some((mysql) => {
+      const toks = lexSQL(src, mysql)
+      for (let i = 0, start = 0; i <= toks.length; i++) {
+        if (i === toks.length || (toks[i].text === ';' && toks[i].kind === 'p')) {
+          if (statementWrites(toks.slice(start, i), depth)) return true
+          start = i + 1
+        }
+      }
+      return false
+    })
+  }
+
+  const METADATA_V4 = 0xa9fea9fen
+  const fold = (s) => {
+    s = s.toLowerCase()
+    for (let i = 0; i < 2; i++) s = s.replace(/%[0-9a-f]{2}/g, (m) => String.fromCharCode(parseInt(m.slice(1), 16)).toLowerCase())
+    return s
+      .replace(/[\uff01-\uff5e]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+      .replace(/[\u3002\uff61]/g, '.')
+      .replace(/\\/g, '/')
+  }
+  const canonicalPath = (s) => {
+    s = s.replace(/\/{2,}/g, '/')
+    while (s.includes('/./')) s = s.split('/./').join('/')
+    for (let i = 0; i < 16 && /\/[^/]+\/\.\.\//.test(s); i++) s = s.replace(/\/[^/]+\/\.\.\//g, '/')
+    return s
+  }
+
+  // Every spelling inet_aton accepts, as a BigInt, or null.
+  function parseIPv4(s) {
+    const parts = s.split('.')
+    if (parts.length > 4) return null
+    let out = 0n
+    for (let i = 0; i < parts.length; i++) {
+      let p = parts[i], re = /^[0-9]+$/, prefix = ''
+      if (p.startsWith('0x')) {
+        p = p.slice(2)
+        re = /^[0-9a-f]+$/
+        prefix = '0x'
+      } else if (p.length > 1 && p[0] === '0') {
+        re = /^[0-7]+$/
+        prefix = '0o'
+      }
+      if (!re.test(p)) return null
+      const n = BigInt(prefix + p)
+      const bits = BigInt(i === parts.length - 1 ? 8 * (5 - parts.length) : 8)
+      if (n >= 1n << bits) return null
+      out = (out << bits) | n
+    }
+    return out
+  }
+
+  function parseIPv6(s) {
+    s = s.split('%')[0]
+    if (!s.includes(':')) return null
+    const last = s.lastIndexOf(':')
+    if (s.slice(last + 1).includes('.')) {
+      const v4 = parseIPv4(s.slice(last + 1))
+      if (v4 === null) return null
+      s = s.slice(0, last + 1) + (v4 >> 16n).toString(16) + ':' + (v4 & 0xffffn).toString(16)
+    }
+    const cut = s.indexOf('::')
+    const groups = (part) => {
+      if (part === '') return []
+      const out = part.split(':').map((g) => (/^[0-9a-f]+$/.test(g) ? BigInt('0x' + g) : null))
+      return out.every((n) => n !== null && n <= 0xffffn) ? out : null
+    }
+    const a = groups(cut < 0 ? s : s.slice(0, cut)), b = groups(cut < 0 ? '' : s.slice(cut + 2))
+    if (!a || !b || a.length + b.length > 8 || (cut < 0 && a.length !== 8)) return null
+    while (a.length + b.length < 8) a.push(0n)
+    return a.concat(b)
+  }
+
+  function metadataHost(host) {
+    host = host.slice(host.lastIndexOf('@') + 1)
+    if (host.startsWith('[')) host = host.slice(1).split(']')[0]
+    else if (host.split(':').length === 2) host = host.split(':')[0]
+    host = host.replace(/\.+$/, '')
+    if (host === 'metadata.google.internal') return true
+    const v4 = parseIPv4(host)
+    if (v4 !== null) return v4 === METADATA_V4
+    const v6 = parseIPv6(host)
+    if (!v6) return false
+    if (v6.join(',') === [0xfd00n, 0x0ec2n, 0n, 0n, 0n, 0n, 0n, 0x254n].join(',')) return true
+    return ((v6[6] << 16n) | v6[7]) === METADATA_V4
+  }
+
+  function protectedTarget(target, texts, words, hosts) {
+    for (const group of [[target], texts, words]) {
+      for (const s of group) {
+        const f = fold(s), p = canonicalPath(f)
+        if (DANGEROUS.some((d) => p.includes(d))) return true
+        // HTTP clients also accept "http:host" and "http:/host".
+        const urls = [...f.matchAll(/(?:https?:\/*|[a-z][a-z0-9+.\-]*:\/\/)([^/?#\t\n\f\r "'<>]+)/g)].slice(0, 32)
+        if (urls.some((m) => metadataHost(m[1]) || m[1].replace(/\.+$/, '') === 'metadata')) return true
+      }
+    }
+    return [target, ...hosts].some((s) => {
+      let f = fold(s).trim()
+      if (f.startsWith('//')) f = f.replace(/^\/+/, '') // protocol-relative
+      return !f.includes('://') && metadataHost(f.split(/[/?#]/)[0])
+    })
+  }
+
+  function analyze(tool, target, payload) {
+    const name = String(tool || '').toLowerCase()
+    const [texts, hosts] = extractTexts(target, payload)
+    const found = { sql_write: false, shell_forbidden: false, protected_target: false }
+    const sh = new ShellScan()
+    for (const t of texts) {
+      if (SQL_TOOL.test(name) && sqlTextWrites(t, 0)) found.sql_write = true
+      if (SHELL_TOOL.test(name)) sh.script(t, 0)
+      if (CODE_TOOL.test(name)) sh.code(t, 0)
+    }
+    found.shell_forbidden = sh.forbidden
+    found.protected_target = protectedTarget(target, texts, sh.words, hosts)
+    return found
+  }
+
   const DANGEROUS = ['/etc/passwd', '/etc/shadow', '/proc/', '169.254.169.254', 'metadata.google.internal']
   const TRAVERSAL = ['..', '%2e', '%00', '\x00']
   const riskRank = (l) => ({ low: 1, medium: 2, high: 3, critical: 4 })[(l || '').toLowerCase()] || 4
@@ -367,15 +1060,16 @@
     if (input.revoked) reasons.push('agent_revoked')
     if (!(tools.includes(input.tool) || tools.includes('*'))) reasons.push('tool_not_in_scope')
     const target = input.target || '', payload = input.payload_text || ''
-    const dangerous = DANGEROUS.some((d) => target.toLowerCase().includes(d) || payload.toLowerCase().includes(d)) ||
+    const found = analyze(input.tool, target, payload)
+    const dangerous = found.protected_target || DANGEROUS.some((d) => target.toLowerCase().includes(d) || payload.toLowerCase().includes(d)) ||
       TRAVERSAL.some((m) => target.toLowerCase().includes(m))
     let targetOK = !dangerous
     if (targetOK && !targets.includes('*')) targetOK = targets.some((p) => underPrefix(target, p))
     if (!targetOK) reasons.push('target_not_allowed')
     const commands = canonicalCommands(payload)
     const tool = String(input.tool || '').toLowerCase()
-    if (tool.includes('sql') && !scopes.includes('sql:write') && matchesAny(SQL_WRITES, commands)) reasons.push('forbidden_sql_mutation')
-    if (/shell|bash|command|terminal/.test(tool) && matchesAny(SHELL_PATTERNS, commands)) reasons.push('forbidden_shell_pattern')
+    if (SQL_TOOL.test(tool) && !scopes.includes('sql:write') && (found.sql_write || matchesAny(SQL_WRITES, commands))) reasons.push('forbidden_sql_mutation')
+    if ((CODE_TOOL.test(tool) && found.shell_forbidden) || (SHELL_TOOL.test(tool) && (found.shell_forbidden || matchesAny(SHELL_PATTERNS, commands)))) reasons.push('forbidden_shell_pattern')
     if (riskRank(input.risk_level) > ceilingRank(a.max_risk)) reasons.push('risk_exceeds_agent_ceiling')
     const allow = reasons.length === 0
     return { allow, reasons, requires_council: allow && (input.risk_level === 'high' || input.risk_level === 'critical'), engine: 'embedded-rego' }
@@ -699,5 +1393,5 @@
     }
   }
 
-  return { sanitize, sanitizeOutput, redactText, matchView, classifyRisk, evaluatePolicy, Gateway, Ledger, GENESIS, goJSON }
+  return { sanitize, sanitizeOutput, redactText, matchView, classifyRisk, analyze, evaluatePolicy, Gateway, Ledger, GENESIS, goJSON }
 })

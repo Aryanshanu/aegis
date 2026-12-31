@@ -206,6 +206,11 @@
             "sql:read"
           ],
           "max_risk": "high"
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": false,
+          "protected_target": true
         }
       },
       "want": {
@@ -236,6 +241,11 @@
             "sql:read"
           ],
           "max_risk": "high"
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": false,
+          "protected_target": true
         }
       },
       "want": {
@@ -268,6 +278,11 @@
             "sql:read"
           ],
           "max_risk": "high"
+        },
+        "analysis": {
+          "sql_write": true,
+          "shell_forbidden": false,
+          "protected_target": false
         }
       },
       "want": {
@@ -444,9 +459,16 @@
           "allowed_tools": [
             "execute_shell"
           ],
-          "allowed_targets": ["*"],
+          "allowed_targets": [
+            "*"
+          ],
           "scopes": [],
           "max_risk": "critical"
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": true,
+          "protected_target": false
         }
       },
       "want": {
@@ -789,6 +811,11 @@
             "sql:read"
           ],
           "max_risk": "critical"
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": true,
+          "protected_target": false
         }
       },
       "want": {
@@ -820,6 +847,11 @@
             "sql:read"
           ],
           "max_risk": "critical"
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": true,
+          "protected_target": false
         }
       },
       "want": {
@@ -880,6 +912,11 @@
             "sql:read"
           ],
           "max_risk": "critical"
+        },
+        "analysis": {
+          "sql_write": true,
+          "shell_forbidden": false,
+          "protected_target": false
         }
       },
       "want": {
@@ -911,6 +948,11 @@
             "sql:read"
           ],
           "max_risk": "critical"
+        },
+        "analysis": {
+          "sql_write": true,
+          "shell_forbidden": false,
+          "protected_target": false
         }
       },
       "want": {
@@ -942,6 +984,11 @@
             "sql:read"
           ],
           "max_risk": "critical"
+        },
+        "analysis": {
+          "sql_write": true,
+          "shell_forbidden": false,
+          "protected_target": false
         }
       },
       "want": {
@@ -973,6 +1020,11 @@
             "sql:read"
           ],
           "max_risk": "critical"
+        },
+        "analysis": {
+          "sql_write": true,
+          "shell_forbidden": false,
+          "protected_target": false
         }
       },
       "want": {
@@ -1004,6 +1056,11 @@
             "sql:read"
           ],
           "max_risk": "critical"
+        },
+        "analysis": {
+          "sql_write": true,
+          "shell_forbidden": false,
+          "protected_target": false
         }
       },
       "want": {
@@ -1035,6 +1092,11 @@
             "sql:read"
           ],
           "max_risk": "critical"
+        },
+        "analysis": {
+          "sql_write": true,
+          "shell_forbidden": false,
+          "protected_target": false
         }
       },
       "want": {
@@ -1066,6 +1128,11 @@
             "sql:read"
           ],
           "max_risk": "critical"
+        },
+        "analysis": {
+          "sql_write": true,
+          "shell_forbidden": false,
+          "protected_target": false
         }
       },
       "want": {
@@ -1097,6 +1164,11 @@
             "sql:read"
           ],
           "max_risk": "critical"
+        },
+        "analysis": {
+          "sql_write": true,
+          "shell_forbidden": false,
+          "protected_target": false
         }
       },
       "want": {
@@ -1127,6 +1199,461 @@
           "scopes": [
             "sql:read"
           ],
+          "max_risk": "critical"
+        }
+      },
+      "want": {
+        "allow": true,
+        "reasons": [],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "quoted command name",
+      "input": {
+        "revoked": false,
+        "tool": "bash",
+        "target": "host",
+        "payload_text": "host {\"command\":\"c''url http://x\"}",
+        "risk_level": "medium",
+        "agent": {
+          "agent_id": "ops-agent",
+          "role": "ops",
+          "allowed_tools": [
+            "*"
+          ],
+          "allowed_targets": [
+            "*"
+          ],
+          "scopes": [],
+          "max_risk": "critical"
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": true,
+          "protected_target": false
+        }
+      },
+      "want": {
+        "allow": false,
+        "reasons": [
+          "forbidden_shell_pattern"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "find delete",
+      "input": {
+        "revoked": false,
+        "tool": "exec",
+        "target": "host",
+        "payload_text": "host {\"command\":\"find / -delete\"}",
+        "risk_level": "medium",
+        "agent": {
+          "agent_id": "ops-agent",
+          "role": "ops",
+          "allowed_tools": [
+            "*"
+          ],
+          "allowed_targets": [
+            "*"
+          ],
+          "scopes": [],
+          "max_risk": "critical"
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": true,
+          "protected_target": false
+        }
+      },
+      "want": {
+        "allow": false,
+        "reasons": [
+          "forbidden_shell_pattern"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "argument vector",
+      "input": {
+        "revoked": false,
+        "tool": "exec",
+        "target": "host",
+        "payload_text": "host {\"command\":\"rm\",\"args\":[\"-v\",\"-r\",\"/\"]}",
+        "risk_level": "medium",
+        "agent": {
+          "agent_id": "ops-agent",
+          "role": "ops",
+          "allowed_tools": [
+            "*"
+          ],
+          "allowed_targets": [
+            "*"
+          ],
+          "scopes": [],
+          "max_risk": "critical"
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": true,
+          "protected_target": false
+        }
+      },
+      "want": {
+        "allow": false,
+        "reasons": [
+          "forbidden_shell_pattern"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "python rmtree in a code tool",
+      "input": {
+        "revoked": false,
+        "tool": "run_python",
+        "target": "host",
+        "payload_text": "host {\"code\":\"import shutil\\nshutil.rmtree('/')\"}",
+        "risk_level": "medium",
+        "agent": {
+          "agent_id": "ops-agent",
+          "role": "ops",
+          "allowed_tools": [
+            "*"
+          ],
+          "allowed_targets": [
+            "*"
+          ],
+          "scopes": [],
+          "max_risk": "critical"
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": true,
+          "protected_target": false
+        }
+      },
+      "want": {
+        "allow": false,
+        "reasons": [
+          "forbidden_shell_pattern"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "ordinary command through exec",
+      "input": {
+        "revoked": false,
+        "tool": "exec",
+        "target": "host",
+        "payload_text": "host {\"command\":\"ls -la && rm old.log\"}",
+        "risk_level": "medium",
+        "agent": {
+          "agent_id": "ops-agent",
+          "role": "ops",
+          "allowed_tools": [
+            "*"
+          ],
+          "allowed_targets": [
+            "*"
+          ],
+          "scopes": [],
+          "max_risk": "critical"
+        }
+      },
+      "want": {
+        "allow": true,
+        "reasons": [],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "db_query quoted identifier",
+      "input": {
+        "revoked": false,
+        "tool": "db_query",
+        "target": "warehouse",
+        "payload_text": "warehouse {\"query\":\"UPDATE \\\"salary table\\\" SET pay=1\"}",
+        "risk_level": "medium",
+        "agent": {
+          "agent_id": "ops-agent",
+          "role": "ops",
+          "allowed_tools": [
+            "*"
+          ],
+          "allowed_targets": [
+            "*"
+          ],
+          "scopes": [],
+          "max_risk": "critical"
+        },
+        "analysis": {
+          "sql_write": true,
+          "shell_forbidden": false,
+          "protected_target": false
+        }
+      },
+      "want": {
+        "allow": false,
+        "reasons": [
+          "forbidden_sql_mutation"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "db_query read",
+      "input": {
+        "revoked": false,
+        "tool": "db_query",
+        "target": "warehouse",
+        "payload_text": "warehouse {\"query\":\"SELECT \\\"update\\\" FROM audit\"}",
+        "risk_level": "medium",
+        "agent": {
+          "agent_id": "ops-agent",
+          "role": "ops",
+          "allowed_tools": [
+            "*"
+          ],
+          "allowed_targets": [
+            "*"
+          ],
+          "scopes": [],
+          "max_risk": "critical"
+        }
+      },
+      "want": {
+        "allow": true,
+        "reasons": [],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "db_query with write scope",
+      "input": {
+        "revoked": false,
+        "tool": "db_query",
+        "target": "warehouse",
+        "payload_text": "warehouse {\"query\":\"DELETE FROM t\"}",
+        "risk_level": "medium",
+        "agent": {
+          "agent_id": "ops-agent",
+          "role": "ops",
+          "allowed_tools": [
+            "*"
+          ],
+          "allowed_targets": [
+            "*"
+          ],
+          "scopes": [
+            "sql:write"
+          ],
+          "max_risk": "critical"
+        },
+        "analysis": {
+          "sql_write": true,
+          "shell_forbidden": false,
+          "protected_target": false
+        }
+      },
+      "want": {
+        "allow": true,
+        "reasons": [],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "procedure call without write scope",
+      "input": {
+        "revoked": false,
+        "tool": "execute_sql",
+        "target": "warehouse",
+        "payload_text": "warehouse {\"query\":\"CALL purge_users()\"}",
+        "risk_level": "medium",
+        "agent": {
+          "agent_id": "ops-agent",
+          "role": "ops",
+          "allowed_tools": [
+            "*"
+          ],
+          "allowed_targets": [
+            "*"
+          ],
+          "scopes": [],
+          "max_risk": "critical"
+        },
+        "analysis": {
+          "sql_write": true,
+          "shell_forbidden": false,
+          "protected_target": false
+        }
+      },
+      "want": {
+        "allow": false,
+        "reasons": [
+          "forbidden_sql_mutation"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "doubled slash path",
+      "input": {
+        "revoked": false,
+        "tool": "read_doc",
+        "target": "/etc//passwd",
+        "payload_text": "/etc//passwd {}",
+        "risk_level": "medium",
+        "agent": {
+          "agent_id": "ops-agent",
+          "role": "ops",
+          "allowed_tools": [
+            "*"
+          ],
+          "allowed_targets": [
+            "*"
+          ],
+          "scopes": [],
+          "max_risk": "critical"
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": false,
+          "protected_target": true
+        }
+      },
+      "want": {
+        "allow": false,
+        "reasons": [
+          "target_not_allowed"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "decimal metadata address",
+      "input": {
+        "revoked": false,
+        "tool": "http_get",
+        "target": "http://2852039166/latest",
+        "payload_text": "http://2852039166/latest {}",
+        "risk_level": "medium",
+        "agent": {
+          "agent_id": "ops-agent",
+          "role": "ops",
+          "allowed_tools": [
+            "*"
+          ],
+          "allowed_targets": [
+            "*"
+          ],
+          "scopes": [],
+          "max_risk": "critical"
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": false,
+          "protected_target": true
+        }
+      },
+      "want": {
+        "allow": false,
+        "reasons": [
+          "target_not_allowed"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "hex metadata address in an argument",
+      "input": {
+        "revoked": false,
+        "tool": "http_get",
+        "target": "web",
+        "payload_text": "web {\"url\":\"http://0xa9fea9fe/\"}",
+        "risk_level": "medium",
+        "agent": {
+          "agent_id": "ops-agent",
+          "role": "ops",
+          "allowed_tools": [
+            "*"
+          ],
+          "allowed_targets": [
+            "*"
+          ],
+          "scopes": [],
+          "max_risk": "critical"
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": false,
+          "protected_target": true
+        }
+      },
+      "want": {
+        "allow": false,
+        "reasons": [
+          "target_not_allowed"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "ipv4 mapped metadata address",
+      "input": {
+        "revoked": false,
+        "tool": "http_get",
+        "target": "http://[::ffff:a9fe:a9fe]/",
+        "payload_text": "x {}",
+        "risk_level": "medium",
+        "agent": {
+          "agent_id": "ops-agent",
+          "role": "ops",
+          "allowed_tools": [
+            "*"
+          ],
+          "allowed_targets": [
+            "*"
+          ],
+          "scopes": [],
+          "max_risk": "critical"
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": false,
+          "protected_target": true
+        }
+      },
+      "want": {
+        "allow": false,
+        "reasons": [
+          "target_not_allowed"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "ordinary numeric path",
+      "input": {
+        "revoked": false,
+        "tool": "read_doc",
+        "target": "finance/2852039166",
+        "payload_text": "finance/2852039166 {}",
+        "risk_level": "medium",
+        "agent": {
+          "agent_id": "ops-agent",
+          "role": "ops",
+          "allowed_tools": [
+            "*"
+          ],
+          "allowed_targets": [
+            "*"
+          ],
+          "scopes": [],
           "max_risk": "critical"
         }
       },

@@ -49,6 +49,7 @@ type opaInput struct {
 	PayloadText string               `json:"payload_text"`
 	RiskLevel   string               `json:"risk_level"`
 	Agent       models.AgentIdentity `json:"agent"`
+	Analysis    Analysis             `json:"analysis"`
 }
 
 type opaResponse struct {
@@ -88,6 +89,7 @@ func (e *Evaluator) Evaluate(
 	}
 
 	if e.opaURL != "" {
+		input.Analysis = Analyze(tool, target, payloadText)
 		dec, err := e.queryOPA(ctx, input)
 		if err == nil {
 			dec.Engine = "opa"
@@ -179,7 +181,10 @@ func evaluateEmbedded(in opaInput) models.PolicyDecision {
 		reasons = append(reasons, "tool_not_in_scope")
 	}
 
-	dangerousSystem := containsDangerousTarget(in.Target) || containsDangerousTarget(in.PayloadText) || containsTraversal(in.Target)
+	// Recomputed here so the embedded engine never trusts a supplied analysis.
+	found := Analyze(in.Tool, in.Target, in.PayloadText)
+
+	dangerousSystem := found.ProtectedTarget || containsDangerousTarget(in.Target) || containsDangerousTarget(in.PayloadText) || containsTraversal(in.Target)
 	targetAllowed := !dangerousSystem
 	// Deny by default: no listed target means no target. "*" opts in to any.
 	if targetAllowed && !slices.Contains(in.Agent.AllowedTargets, "*") {
@@ -198,10 +203,10 @@ func evaluateEmbedded(in opaInput) models.PolicyDecision {
 
 	commands := canonicalCommands(in.PayloadText)
 	tool := strings.ToLower(in.Tool)
-	if strings.Contains(tool, "sql") && !slices.Contains(in.Agent.Scopes, "sql:write") && matchesAny(sqlWrites, commands) {
+	if sqlTool.MatchString(tool) && !slices.Contains(in.Agent.Scopes, "sql:write") && (found.SQLWrite || matchesAny(sqlWrites, commands)) {
 		reasons = append(reasons, "forbidden_sql_mutation")
 	}
-	if shellTool.MatchString(tool) && matchesAny(shellPatterns, commands) {
+	if (codeTool.MatchString(tool) && found.ShellForbidden) || (shellTool.MatchString(tool) && (found.ShellForbidden || matchesAny(shellPatterns, commands))) {
 		reasons = append(reasons, "forbidden_shell_pattern")
 	}
 
@@ -221,7 +226,7 @@ func evaluateEmbedded(in opaInput) models.PolicyDecision {
 
 func containsDangerousTarget(s string) bool {
 	lower := strings.ToLower(s)
-	for _, blocked := range []string{"/etc/passwd", "/etc/shadow", "/proc/", "169.254.169.254", "metadata.google.internal"} {
+	for _, blocked := range blockedTargets {
 		if strings.Contains(lower, blocked) {
 			return true
 		}
@@ -266,7 +271,6 @@ var shellPatterns = compileAll(
 )
 
 var (
-	shellTool     = regexp.MustCompile(`shell|bash|command|terminal`)
 	blockComments = regexp.MustCompile(`(?s)/\*.*?\*/`)
 	lineComments  = regexp.MustCompile(`--[^\n]*`)
 	spaceRuns     = regexp.MustCompile(`\s+`)

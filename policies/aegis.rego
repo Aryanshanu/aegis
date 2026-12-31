@@ -76,6 +76,25 @@ dangerous_system_target if {
 	regex.match(`\x00`, input.target)
 }
 
+# input.analysis holds what the gateway's parsers found (internal/policy/analyze.go
+# and canonical.go): Rego cannot tokenize shell, SQL or addresses. The patterns below
+# still run, so each finding only ever adds a denial.
+dangerous_system_target if {
+	input.analysis.protected_target
+}
+
+sql_tool if {
+	regex.match(`sql|postgres|sqlite|mariadb|snowflake|bigquery|clickhouse|(^|[^a-z0-9])(db|database)($|[^a-z0-9])`, lower(input.tool))
+}
+
+shell_tool if {
+	regex.match(`shell|bash|command|terminal|subprocess|(^|[^a-z0-9])(exec|sh|zsh|cmd)($|[^a-z0-9])`, lower(input.tool))
+}
+
+code_tool if {
+	regex.match(`python|(^|[^a-z0-9])(repl|interpreter)($|[^a-z0-9])|(run|exec|execute|eval)[^a-z0-9]?code|code[^a-z0-9]?(run|exec|interpreter|eval)`, lower(input.tool))
+}
+
 # The payload is matched twice: as sent, and with SQL comments removed. A comment
 # marker inside a string literal therefore cannot hide the statement after it.
 unescaped := regex.replace(regex.replace(regex.replace(lower(input.payload_text), `\\u0026`, "&"), `\\u003c`, "<"), `\\u003e`, ">")
@@ -109,18 +128,34 @@ shell_patterns := [
 ]
 
 forbidden_sql_mutation if {
-	contains(lower(input.tool), "sql")
+	sql_tool
 	not "sql:write" in input.agent.scopes
 	some pattern in sql_writes
 	some command in commands
 	regex.match(pattern, command)
 }
 
+forbidden_sql_mutation if {
+	sql_tool
+	not "sql:write" in input.agent.scopes
+	input.analysis.sql_write
+}
+
 forbidden_shell_pattern if {
-	regex.match(`shell|bash|command|terminal`, lower(input.tool))
+	shell_tool
 	some pattern in shell_patterns
 	some command in commands
 	regex.match(pattern, command)
+}
+
+forbidden_shell_pattern if {
+	shell_tool
+	input.analysis.shell_forbidden
+}
+
+forbidden_shell_pattern if {
+	code_tool
+	input.analysis.shell_forbidden
 }
 
 within_risk_ceiling if {

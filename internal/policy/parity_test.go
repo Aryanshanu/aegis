@@ -17,10 +17,8 @@ type parityCase struct {
 	} `json:"want"`
 }
 
-// TestEmbeddedMatchesRegoFixture runs the same cases as test_parity_fixture in
-// policies/aegis_test.rego, so a change to one engine that is not mirrored in
-// the other fails CI.
-func TestEmbeddedMatchesRegoFixture(t *testing.T) {
+func parityCases(t *testing.T) []parityCase {
+	t.Helper()
 	raw, err := os.ReadFile("../../policies/testdata/parity/data.json")
 	if err != nil {
 		t.Fatalf("read parity fixture: %v", err)
@@ -34,7 +32,14 @@ func TestEmbeddedMatchesRegoFixture(t *testing.T) {
 	if len(fx.Cases) == 0 {
 		t.Fatal("parity fixture has no cases")
 	}
-	for _, c := range fx.Cases {
+	return fx.Cases
+}
+
+// TestEmbeddedMatchesRegoFixture runs the same cases as test_parity_fixture in
+// policies/aegis_test.rego, so a change to one engine that is not mirrored in
+// the other fails CI.
+func TestEmbeddedMatchesRegoFixture(t *testing.T) {
+	for _, c := range parityCases(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			got := evaluateEmbedded(c.Input)
 			reasons := slices.Clone(got.Reasons)
