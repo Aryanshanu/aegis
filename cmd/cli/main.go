@@ -99,6 +99,9 @@ func main() {
 	if tok := strings.TrimSpace(os.Getenv("AEGIS_ADMIN_TOKEN")); tok != "" {
 		useAdminToken(tok)
 	}
+	if len(os.Args) > 1 && os.Args[1] == "audit" {
+		os.Exit(runAuditCommand(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "demo" {
 		runDemoCommand(os.Args[2:])
 		return

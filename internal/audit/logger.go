@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -34,6 +36,7 @@ type Logger struct {
 	events   []models.AuditEvent
 	firstSeq int64 // chain position of events[0]
 	maxMem   int
+	key      []byte // optional HMAC key (AEGIS_AUDIT_HMAC_KEY); nil: unkeyed SHA-256 chain
 
 	// Durable watermark: every record up to durSeq has finished its PostgreSQL write
 	// (successfully or not). It is the in-memory reference for truncation checks.
@@ -84,6 +87,13 @@ func NewLogger(dsn string) *Logger {
 		checkpointEvery: DefaultCheckpointEvery,
 		pageSize:        1000,
 		retryDelay:      250 * time.Millisecond,
+	}
+	if k := strings.TrimSpace(os.Getenv(HMACKeyEnv)); k != "" {
+		if len(k) < MinHMACKeyLen {
+			slog.Error("audit: "+HMACKeyEnv+" is shorter than the minimum; ignoring it and keeping the unkeyed chain", "min", MinHMACKeyLen)
+		} else {
+			l.key = []byte(k)
+		}
 	}
 	l.resumeChain()
 	return l
@@ -295,7 +305,7 @@ func (l *Logger) Record(ctx context.Context, ev models.AuditEvent, rawPayload st
 	ev.PayloadHash = hex.EncodeToString(pSum[:])
 
 	l.mu.Lock()
-	ev = chain.Seal(ev, l.lastHash)
+	ev = chain.SealKey(ev, l.lastHash, l.key)
 	l.lastHash = ev.RecordHash
 	l.seq++
 	seq := l.seq
@@ -468,7 +478,7 @@ func (l *Logger) Verify() chain.Result {
 	evs := make([]models.AuditEvent, len(l.events))
 	copy(evs, l.events)
 	l.mu.Unlock()
-	return chain.Verify(evs)
+	return chain.VerifyKey(evs, l.key)
 }
 
 // Recent returns the latest audit events in reverse chronological order.

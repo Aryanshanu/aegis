@@ -99,7 +99,7 @@ func (l *Logger) VerifyWindow(anchors []Anchor) VerifyReport {
 	if first > 1 && rep.Note == "" {
 		rep.Note = fmt.Sprintf("positions 1-%d were evicted from memory and are not retained without PostgreSQL", first-1)
 	}
-	res := chain.Verify(evs)
+	res := chain.VerifyKey(evs, l.key)
 	cr := ChainRange{Root: root, FromPosition: first, ToPosition: first + int64(res.Checked) - 1, StartsAfter: evs[0].PrevHash, ThisGateway: true}
 	rep.Checked = int64(res.Checked)
 	if !res.Valid {
@@ -431,8 +431,8 @@ func (l *Logger) walkChain(ctx context.Context, tx pgx.Tx, root string, extra ma
 				bad = brk(BreakFork, w.depth, w, "two records name the same predecessor: a record was inserted or replayed")
 				break
 			}
-			if chain.RecordHash(w.ev) != w.ev.RecordHash {
-				bad = brk(BreakModified, w.depth, w, "record_hash does not match the record contents (record modified)")
+			if chain.RecordHashKey(w.ev, l.key) != w.ev.RecordHash {
+				bad = brk(BreakModified, w.depth, w, chain.ModifiedProblem(l.key))
 				break
 			}
 			pos, prev = w.depth, w.ev.RecordHash

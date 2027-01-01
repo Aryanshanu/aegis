@@ -127,6 +127,7 @@ func (s *Server) Handler() http.Handler {
 	admin("GET /v1/agents", s.handleAgents)
 	admin("GET /v1/audit", s.handleAudit)
 	admin("GET /v1/audit/verify", s.handleAuditVerify)
+	admin("GET /v1/audit/anchor", s.handleAuditAnchor)
 	admin("GET /v1/stats", s.handleStats)
 	admin("GET /v1/stream", s.handleStream)
 	admin("GET /metrics", s.handleMetrics)
@@ -702,6 +703,17 @@ func (s *Server) handleAuditVerify(w http.ResponseWriter, r *http.Request) {
 		status = http.StatusConflict
 	}
 	writeJSON(w, status, rep)
+}
+
+// handleAuditAnchor returns the current chain head signed with AEGIS_AUDIT_HMAC_KEY, for the
+// operator to store outside the gateway and database. 409 when no key is set.
+func (s *Server) handleAuditAnchor(w http.ResponseWriter, _ *http.Request) {
+	a, err := s.audit.ExportAnchor()
+	if err != nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, a)
 }
 
 // parseAnchor reads "position:hash" or "root:position:hash".

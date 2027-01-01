@@ -89,3 +89,22 @@ func TestWindowFromMiddleVerifies(t *testing.T) {
 		t.Fatalf("window should verify on its own: %+v", res)
 	}
 }
+
+func TestKeyedHashDiffersAndVerifies(t *testing.T) {
+	key := []byte("0123456789abcdef-key")
+	ev := models.AuditEvent{EventID: "e1", Target: "hr/x"}
+	plain := Seal(ev, Genesis)
+	keyed := SealKey(ev, Genesis, key)
+	if plain.RecordHash == keyed.RecordHash {
+		t.Fatal("keyed hash equals the unkeyed hash")
+	}
+	if !VerifyKey([]models.AuditEvent{keyed}, key).Valid {
+		t.Fatal("keyed record must verify with its key")
+	}
+	if VerifyKey([]models.AuditEvent{keyed}, []byte("other-key-0123456789")).Valid || Verify([]models.AuditEvent{keyed}).Valid {
+		t.Fatal("keyed record verified without its key")
+	}
+	if VerifyKey([]models.AuditEvent{plain}, key).Valid {
+		t.Fatal("unkeyed record verified under a key")
+	}
+}

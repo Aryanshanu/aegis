@@ -49,3 +49,40 @@ func TestAuditVerifyScopesAndAnchors(t *testing.T) {
 		}
 	}
 }
+
+func TestAuditAnchorEndpoint(t *testing.T) {
+	get := func(h http.Handler) (int, string) {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, adminReq(http.MethodGet, "/v1/audit/anchor", testAdminToken, nil))
+		return rec.Code, rec.Body.String()
+	}
+	t.Run("no key: 409", func(t *testing.T) {
+		t.Setenv(audit.HMACKeyEnv, "")
+		srv := newServer(t, func(c *config.Config) { c.AdminToken = testAdminToken })
+		if code, body := get(srv.Handler()); code != http.StatusConflict {
+			t.Fatalf("%d %s", code, body)
+		}
+	})
+	t.Run("key set: signed head; admin only", func(t *testing.T) {
+		const key = "gateway-test-audit-key-0123456789"
+		t.Setenv(audit.HMACKeyEnv, key)
+		srv := newServer(t, func(c *config.Config) { c.AdminToken = testAdminToken })
+		h := srv.Handler()
+		tok := mint(t, srv, models.AgentIdentity{AgentID: "a", AllowedTools: []string{"http_get"}, AllowedTargets: []string{"*"}, MaxRisk: "medium"})
+		doIntercept(t, h, tok, models.ToolCallRequest{Tool: "http_get", Target: "x"})
+		code, body := get(h)
+		var a audit.SignedAnchor
+		if err := json.Unmarshal([]byte(body), &a); err != nil || code != http.StatusOK {
+			t.Fatalf("%d %s %v", code, body, err)
+		}
+		if err := audit.VerifyAnchorSignature([]byte(key), a); err != nil || a.Position != 1 {
+			t.Fatalf("anchor: %+v %v", a, err)
+		}
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/v1/audit/anchor", nil)
+		h.ServeHTTP(rec, req)
+		if rec.Code == http.StatusOK {
+			t.Fatal("anchor served without the admin token")
+		}
+	})
+}
