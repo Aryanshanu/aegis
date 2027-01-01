@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Aryanshanu/aegis/internal/audit"
 	"github.com/Aryanshanu/aegis/internal/config"
 	"github.com/Aryanshanu/aegis/internal/gateway"
 )
@@ -23,6 +24,10 @@ func main() {
 	cfg := config.Load()
 	if err := cfg.Validate(); err != nil {
 		slog.Error("refusing to start with insecure configuration", "err", err)
+		os.Exit(1)
+	}
+	if err := audit.CheckKeyEnv(); err != nil {
+		slog.Error("refusing to start with an unusable audit key", "err", err)
 		os.Exit(1)
 	}
 	if cfg.DevMode {

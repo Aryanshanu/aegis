@@ -6,7 +6,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -15,6 +17,17 @@ const HMACKeyEnv = "AEGIS_AUDIT_HMAC_KEY"
 
 // MinHMACKeyLen is the shortest key accepted (bytes of the string as given).
 const MinHMACKeyLen = 16
+
+// CheckKeyEnv returns an error when AEGIS_AUDIT_HMAC_KEY is set but shorter than
+// MinHMACKeyLen, so startup can refuse instead of silently running an unkeyed chain.
+// Unset or empty is fine (unkeyed by choice). The key value is never included.
+func CheckKeyEnv() error {
+	k := strings.TrimSpace(os.Getenv(HMACKeyEnv))
+	if k != "" && len(k) < MinHMACKeyLen {
+		return fmt.Errorf("%s is set but only %d characters; it must be at least %d (unset it to run an unkeyed chain)", HMACKeyEnv, len(k), MinHMACKeyLen)
+	}
+	return nil
+}
 
 // SignedAnchor is a chain head, signed with the audit HMAC key, that an operator ships to
 // storage the gateway and its database admin cannot write (object lock, another account,

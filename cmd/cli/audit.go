@@ -87,10 +87,11 @@ func runAuditCommand(args []string, out, errw io.Writer) int {
 			out.Write(pretty)
 			return 0
 		}
-		if err := os.WriteFile(*outFile, pretty, 0o644); err != nil {
+		if err := os.WriteFile(*outFile, pretty, 0o600); err != nil {
 			fmt.Fprintln(errw, "audit anchor:", err)
 			return 2
 		}
+		_ = os.Chmod(*outFile, 0o600) // a pre-existing file keeps its old mode otherwise
 		fmt.Fprintf(errw, "anchor for position %d written to %s; copy it somewhere the gateway cannot write\n", a.Position, *outFile)
 		return 0
 

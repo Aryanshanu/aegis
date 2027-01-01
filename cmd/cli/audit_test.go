@@ -49,7 +49,10 @@ func TestAuditCLIAnchorAndVerify(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "anchor.json")
 	var out, errb bytes.Buffer
 	if code := runAuditCommand([]string{"anchor", "--gateway", srv.URL, "--out", file}, &out, &errb); code != 0 {
-		t.Fatalf("anchor: %d %s", code, errb.String())
+		t.Fatalf("anchor exit %d: %s", code, errb.String())
+	}
+	if st, err := os.Stat(file); err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("anchor file must be 0600, got %v (%v)", st, err)
 	}
 	out.Reset()
 	if code := runAuditCommand([]string{"verify", "--gateway", srv.URL, "--anchor", file}, &out, &errb); code != 0 {

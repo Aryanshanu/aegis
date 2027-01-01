@@ -27,7 +27,7 @@
 | `AEGIS_OPA_FALLBACK` | `false` | Use the embedded policy when OPA fails |
 | `AEGIS_REDIS_ADDR` / `AEGIS_REDIS_PASSWORD` | empty | Shared anomaly and revocation state |
 | `AEGIS_POSTGRES_DSN` | empty | Durable audit ledger |
-| `AEGIS_AUDIT_HMAC_KEY` | empty | Opt-in: seal the audit chain with HMAC-SHA256 instead of plain SHA-256 (at least 16 characters; a shorter value is ignored with a log line). Enable it on a new ledger; see "Keyed audit chain" below |
+| `AEGIS_AUDIT_HMAC_KEY` | empty | Opt-in: seal the audit chain with HMAC-SHA256 instead of plain SHA-256 (at least 16 characters; a shorter non-empty value makes the gateway refuse to start, so the chain is never unkeyed by accident). Enable it on a new ledger; see "Keyed audit chain" below |
 | `AEGIS_UPSTREAM_URL` | empty | Default tool executor; empty returns a sandbox acknowledgement |
 | `AEGIS_UPSTREAM_ALLOWLIST` | empty | URL prefixes allowed in a request's `upstream_url` |
 | `AEGIS_CORS_ORIGINS` | empty | Allowed browser origins |
@@ -101,7 +101,7 @@ Anchors give you a checkpoint stored outside the gateway and the database. Expor
 AEGIS_ADMIN_TOKEN=... aegis audit anchor --gateway https://aegis.internal --out anchor-$(date +%F).json
 ```
 
-The file holds the chain root, position, head hash, a timestamp and a MAC over them. To check the ledger against one or more anchors (set the same key in this shell; a tampered or wrongly signed anchor is refused before the gateway is asked):
+The file holds the chain root, position, head hash, a timestamp and a MAC over them. `--out` writes it with mode 0600. The timestamp is covered by the MAC but not checked for freshness, so an old anchor still verifies (it proves the chain held that record then, not that the chain is current); compare positions and dates yourself. To check the ledger against one or more anchors (set the same key in this shell; a tampered or wrongly signed anchor is refused before the gateway is asked):
 
 ```
 AEGIS_ADMIN_TOKEN=... AEGIS_AUDIT_HMAC_KEY=... aegis audit verify --gateway https://aegis.internal --anchor anchor-2027-01-01.json

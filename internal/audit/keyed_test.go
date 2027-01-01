@@ -191,3 +191,22 @@ func TestAnchorCatchesTruncationAndHistoryReplacement(t *testing.T) {
 	rep = mustVerify(t, k, old.AsAnchor())
 	wantBreak(t, rep, BreakCheckpoint, 5)
 }
+
+func TestCheckKeyEnv(t *testing.T) {
+	t.Setenv(HMACKeyEnv, "")
+	if err := CheckKeyEnv(); err != nil {
+		t.Fatalf("unset key must be allowed: %v", err)
+	}
+	t.Setenv(HMACKeyEnv, "short-key")
+	err := CheckKeyEnv()
+	if err == nil {
+		t.Fatal("a key shorter than the minimum must be refused")
+	}
+	if strings.Contains(err.Error(), "short-key") {
+		t.Fatal("error leaked the key value")
+	}
+	t.Setenv(HMACKeyEnv, "0123456789abcdef")
+	if err := CheckKeyEnv(); err != nil {
+		t.Fatalf("a long enough key must pass: %v", err)
+	}
+}

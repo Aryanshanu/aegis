@@ -90,7 +90,9 @@ func NewLogger(dsn string) *Logger {
 	}
 	if k := strings.TrimSpace(os.Getenv(HMACKeyEnv)); k != "" {
 		if len(k) < MinHMACKeyLen {
-			slog.Error("audit: "+HMACKeyEnv+" is shorter than the minimum; ignoring it and keeping the unkeyed chain", "min", MinHMACKeyLen)
+			// Fail closed at startup via CheckKeyEnv (the gateway refuses to start). If a caller
+			// builds a Logger anyway, it stays unkeyed and Keyed() reports false.
+			slog.Error("audit: "+HMACKeyEnv+" is shorter than the minimum; chain is UNKEYED", "min", MinHMACKeyLen, "got_len", len(k))
 		} else {
 			l.key = []byte(k)
 		}

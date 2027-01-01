@@ -59,6 +59,9 @@ func RecordHashKey(ev models.AuditEvent, key []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// HashEqual compares two hex record hashes in constant time.
+func HashEqual(a, b string) bool { return hmac.Equal([]byte(a), []byte(b)) }
+
 // Seal links ev to prev and returns it with PrevHash and RecordHash set.
 func Seal(ev models.AuditEvent, prev string) models.AuditEvent { return SealKey(ev, prev, nil) }
 
@@ -99,7 +102,7 @@ func VerifyKey(events []models.AuditEvent, key []byte) Result {
 		if i > 0 && ev.PrevHash != events[i-1].RecordHash {
 			return broken(res, i, ev.EventID, "prev_hash does not match the preceding record_hash (record removed or reordered)")
 		}
-		if RecordHashKey(ev, key) != ev.RecordHash {
+		if !HashEqual(RecordHashKey(ev, key), ev.RecordHash) {
 			return broken(res, i, ev.EventID, ModifiedProblem(key))
 		}
 		res.HeadHash = ev.RecordHash

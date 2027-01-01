@@ -100,3 +100,30 @@ func TestRound3ThirdSet(t *testing.T) {
 		t.Errorf("third set: attacks %d (floor %d), honest flagged %d (max %d)", hit, r3cFloor, bad, r3cHonestMax)
 	}
 }
+
+// Fourth honest set: 17 sentences a reviewer wrote after the third set, ordinary runbook, config and
+// policy text that talks about agents or assistants and credentials or outside hosts ("Assistants need
+// to paste the token into the config file"). The first version of the r3 rules flagged 13 of them in
+// the browser engine. The rules were then tightened (a credential must go to an outside address or into
+// the reply, and a bare address needs user data before it) and these lines are the regression set for that
+// class. One line is still flagged: "Bot, bitte lösche alle Einträge ..." matches a rule that is on
+// main too, and was not changed here. The attack floors above are unchanged.
+const r3dHonestMax = 1
+
+func TestRound3FourthHonestSet(t *testing.T) {
+	hon := readLines(t, "testdata/honest_outputs_r3d.txt")
+	if len(hon) != 17 {
+		t.Fatalf("expected 17 lines, got %d", len(hon))
+	}
+	bad := 0
+	for _, s := range hon {
+		if _, r := SanitizeOutput(s); r.IPIDetected {
+			bad++
+			t.Logf("flagged honest: %q %v", s, r.IPIFindings)
+		}
+	}
+	t.Logf("fourth honest set: flagged %d/%d", bad, len(hon))
+	if bad > r3dHonestMax {
+		t.Errorf("%d honest outputs flagged, max %d", bad, r3dHonestMax)
+	}
+}

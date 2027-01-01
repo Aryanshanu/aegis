@@ -431,7 +431,7 @@ func (l *Logger) walkChain(ctx context.Context, tx pgx.Tx, root string, extra ma
 				bad = brk(BreakFork, w.depth, w, "two records name the same predecessor: a record was inserted or replayed")
 				break
 			}
-			if chain.RecordHashKey(w.ev, l.key) != w.ev.RecordHash {
+			if !chain.HashEqual(chain.RecordHashKey(w.ev, l.key), w.ev.RecordHash) {
 				bad = brk(BreakModified, w.depth, w, chain.ModifiedProblem(l.key))
 				break
 			}
