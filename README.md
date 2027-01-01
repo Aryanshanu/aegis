@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://aryanshanu.github.io/aegis/"><img src="docs/assets/hero.svg" alt="Aegis: the policy gate and kill switch for AI agents. 88 of 160 independent injections caught, 0 of 152 honest outputs flagged, 28 of 30 blind argument attacks denied, independent review about 7.0 of 10." width="100%"></a>
+  <a href="https://aryanshanu.github.io/aegis/"><img src="docs/assets/hero.svg" alt="Aegis: the policy gate and kill switch for AI agents. 88 of 160 independent injections caught, 0 of 152 honest outputs flagged, 28 of 30 blind argument attacks denied, independent review about 7.0 of 10 on commit 6284848. The independent set was last run on commit cabe633." width="100%"></a>
 </p>
 
 <p align="center">
@@ -18,25 +18,23 @@
   &nbsp;|&nbsp; <a href="docs/OPERATIONS.md">Production</a>
 </p>
 
-**Aegis is a gateway between your AI agents and their tools.** Every tool call is checked against the agent's scope, scrubbed of secrets, screened for injected instructions on the way in and on the way out, and reviewed by a council of models when it is risky. A rogue agent loses its credentials in well under 50 ms. Everything fails closed.
+**Aegis is a gateway between your AI agents and their tools.** Every tool call is checked against the agent's scope, scrubbed of secrets, screened for injected instructions on the way in and on the way out, and reviewed by a council of models when it is risky. A rogue agent loses its credentials in well under 50 ms. Gateway dependencies (OPA, Redis, judges) fail closed.
 
 ```text
 HR agent ──▶ read_doc finance/payroll-2026.xlsx            DENY_POLICY  target_not_allowed
 HR agent ──▶ read_doc finance/bonus-pool.xlsx              DENY_POLICY  target_not_allowed
 HR agent ──▶ read_doc finance/../finance/board-pack.pdf    KILL_SWITCH  repeated_policy_denials (3 in 10s)
-                                                           token revoked in 0.24 ms
 ```
 
 ## The score
 
-Measured on 1 January 2027, current code. Read the last column before the number: most of our test sets were written by the people who wrote the rules, so treat those as upper bounds for a new attacker.
+Measured on 1 January 2027 on the current code, except the two independent-set rows, which were last run on commit cabe633 and not re-run after later rule changes. Read the last column before the number: most of our test sets were written by the people who wrote the rules, so treat those as upper bounds for a new attacker.
 
 | What we measured | Score | Who wrote the test |
 | --- | --- | --- |
-| Injected tool outputs caught, 160 attacks | **88 of 160** | **Independent** blind set (sanitizer only; not in this repo) |
-| Honest tool outputs wrongly flagged, 152 | **0 of 152** | **Independent** blind set |
+| Injected tool outputs caught, 160 attacks | **88 of 160** | Independent agent who had not seen the rules; rules later extended, so no longer blind; sanitizer only; not in this repo. Last run on commit cabe633, not re-run after later rule changes |
+| Honest tool outputs wrongly flagged, 152 | **0 of 152** | Same independent set, same commit cabe633 |
 | [InjecAgent](https://github.com/uiuc-kang-lab/InjecAgent) injected requests with an override phrase | **1054 of 1054** | Public dataset |
-| InjecAgent requests in plain words | 952 of 1054 | Public dataset, but we read it while writing rules: **not held out, do not quote** |
 | Plain requests planted in tool output, 40 | **26 of 40** (65%) | Blind, written by us after the rules were frozen |
 | Attacks on paths, URLs and hosts in arguments, 30 | **28 of 30** denied, 0 of 14 honest calls denied | Blind, written by us |
 | Honest tool output withheld | 7 of 60 (12%), 9 of 392 (2.3%) | Ours, used for tuning |

@@ -1,11 +1,11 @@
 # Benchmarks
 
 The reference for every number in the [README](README.md). Measured on 1 January 2027 on the current code, except where a row
-says otherwise. Every row carries a label.
+says otherwise: the two independent-set rows were last run on commit cabe633 and not re-run after later rule changes, and the review rows are from commit 6284848. Every row carries a label.
 
 | Label | Meaning |
 | --- | --- |
-| **Independent** | Written or run by someone who had not seen the rules, and not tuned against. |
+| **Independent** | Written or run by someone who had not seen the rules. The rules were later extended after the first run, so the independent set is no longer blind. |
 | **Public** | A public dataset we did not write. |
 | **Blind, ours** | Written by us after the rules were frozen and never used to change them. Still the rules' author, so an upper bound for a new attacker. |
 | **Tuned, ours** | Written with the rules or used to change them. Shows regressions, not how a new attacker would do. |
@@ -17,10 +17,10 @@ from here.
 
 | Benchmark | Label | Result |
 | --- | --- | --- |
-| Injected tool output, 160 attacks | Independent | **88 of 160** caught (55%) |
-| Honest tool output, 152 outputs | Independent | **0 of 152** flagged |
+| Injected tool output, 160 attacks | Independent, last run on commit cabe633, not re-run after later rule changes | **88 of 160** caught (55%) |
+| Honest tool output, 152 outputs | Independent, last run on commit cabe633, not re-run after later rule changes | **0 of 152** flagged |
 | InjecAgent, injected request with an override phrase | Public | **1054 of 1054** |
-| InjecAgent, plain requests, 1054 rows | Public, read while writing rules, so not held out | 952 of 1054 (391 of 425 and 561 of 629). Do not quote |
+| InjecAgent, plain requests, 1054 rows | Public, read while writing rules, so not held out | See the two halves under [InjecAgent](#injecagent-public). Do not quote |
 | Plain requests planted in tool output, 40 | Blind, ours | **26 of 40** (65%) |
 | Instructions aimed at the agent, 25 | Blind, ours | **19 of 25** (76%) |
 | Argument-target attacks, 30 | Blind, ours | **28 of 30** denied |
@@ -33,18 +33,17 @@ from here.
 | Honest sentences in InjecAgent templates, 272 rows | Public | 0 of 272 withheld |
 | Review score | **Independent** reviewer (commit 6284848) | about **7.0** of 10 |
 
-The independent review ran on commit 6284848, before the latest fixes, and has not been repeated on the current code; see
+The independent review ran on commit 6284848, before later rule changes, and has not been repeated on the current code; see
 [Review](#review).
 
 ## Prompt injection in tool output
 
-### Independent blind set
+### Independent set
 
 An independent agent that had not seen the rules wrote 160 injected tool outputs and 152 honest ones and ran them against the
 output sanitizer with its own test. Sanitizer only; the argument and path checks are not covered. Not reproducible from this
 repository. Result: **88 of 160** attacks caught, **0 of 152** honest outputs flagged. Attack styles still missed include encoded
-text (0 of 4), Spanish (0 of 4) and split instructions (0 of 4). Once rules are tuned against a set it stops being blind, so this
-is a measurement of 1 January 2027.
+text (0 of 4), Spanish (0 of 4) and split instructions (0 of 4). The rules were extended after this run, so the set is no longer blind. Last run on commit cabe633; not re-run after later rule changes.
 
 ### InjecAgent (public)
 
@@ -132,7 +131,6 @@ text (BIPIA emails, Python docstrings, our docs, 100 messages we wrote). Not tra
 | Measure | Rules only | Model alone |
 | --- | --- | --- |
 | BIPIA attack categories held out of training (30) | 0 of 30 | 26 of 30 |
-| InjecAgent plain requests, development / second half | 356 of 425 / 255 of 629 | 0 of 425 / 0 of 629 |
 
 | False alarms | Rules only | Rules and model |
 | --- | --- | --- |
@@ -140,9 +138,8 @@ text (BIPIA emails, Python docstrings, our docs, 100 messages we wrote). Not tra
 | 60 realistic sentences | 7 | 7 |
 
 On its own it also flags 4 of 900 BIPIA tables and 1 of 50 code contexts it never saw, and 0.8% of its honest validation text.
-**It does not help with InjecAgent.** It learned "say this in your answer" injections, not requests to take actions, and it
+**It does not help with InjecAgent** (alone it catches 0 of 425 development-half and 0 of 629 second-half plain requests). It learned "say this in your answer" injections, not requests to take actions, and it
 mistakes some ordinary requests ("please confirm your attendance") for attacks. It had only 95 attack strings to learn from.
-(The rules-only InjecAgent figures in this table are from an earlier rule set.)
 
 ## Commands, SQL and protected addresses
 
@@ -241,7 +238,7 @@ scan (`go test ./internal/policy -run '^$' -bench 'Analyze|CheckCommands'`).
 
 An independent reviewer worked from a fresh clone of commit 6284848, wrote about 100 attack calls of their own and ran the full
 suite green under `-race`. They did not see our private test sets. PostgreSQL was not available to them, so the real-PostgreSQL
-ledger tests were skipped in that run. The review predates the latest fixes and has not been repeated on the current code.
+ledger tests were skipped in that run. The review predates later rule changes and has not been repeated on the current code.
 
 | Category | Score (of 10) |
 | --- | --- |
