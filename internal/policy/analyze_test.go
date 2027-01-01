@@ -105,7 +105,7 @@ func TestProtectedTargetSpellings(t *testing.T) {
 	if d := decide(t, "bash", "host", "command", `cat /etc/pas''swd`); d.Allow {
 		t.Error("quoted protected path allowed")
 	}
-	for _, target := range []string{"https://example.com/a//b", "http://10.0.0.1/", "http://[::1]:8080/", "finance/2852039166", "docs/etc/passwords.md"} {
+	for _, target := range []string{"https://example.com/a//b", "http://8.8.8.8/", "https://[2001:4860:4860::8888]:8080/", "finance/2852039166", "reports.internal", "db.local/x", "172.32.0.1", "11.0.0.1", "docs/etc/passwords.md"} {
 		if d := decide(t, "http_get", target, "q", "x"); !d.Allow {
 			t.Errorf("ordinary target denied: %q %v", target, d.Reasons)
 		}
@@ -189,5 +189,55 @@ func FuzzAnalyzeNeverPanics(f *testing.F) {
 func BenchmarkAnalyzeShell(b *testing.B) {
 	for range b.N {
 		Analyze("bash", "host", `host {"command":"git log --oneline | head -5 && find . -name '*.go' -newer go.mod"}`)
+	}
+}
+
+// Loopback, link-local and private addresses are denied under a "*" scope unless the
+// agent holds net:internal. Metadata addresses stay denied even then.
+func TestInternalAddressesNeedOptIn(t *testing.T) {
+	ev := NewEvaluator("", "", false)
+	call := func(scopes []string, target, arg string) models.PolicyDecision {
+		a := models.AgentIdentity{AgentID: "a", AllowedTools: []string{"*"}, AllowedTargets: []string{"*"}, Scopes: scopes, MaxRisk: "critical"}
+		args, _ := json.Marshal(map[string]string{"url": arg})
+		return ev.Evaluate(context.Background(), a, false, "http_get", target, target+" "+string(args), models.RiskMedium)
+	}
+	internal := []string{
+		"http://127.0.0.1:8080/v1/tokens/mint", "http://localhost/", "http://LOCALHOST./", "http://foo.localhost/", "http://127.1/", "http://0177.0.0.1/", "http://2130706433/",
+		"http://0x7f000001/", "http://0.0.0.0/", "http://10.0.0.1/", "http://172.16.0.1/", "http://172.31.255.255/", "http://192.168.0.1/", "http://100.64.0.1/",
+		"http://[::1]:8080/", "http://[::]/", "http://[fd12::1]/", "http://[fe80::1]/", "http://[::ffff:127.0.0.1]/", "http://[::ffff:10.0.0.1]/", "http://[64:ff9b::a00:1]/",
+		"http://user@127.0.0.1/", "http://127。0。0。1/", "//127.0.0.1/x", "127.0.0.1:8080", "http:127.0.0.1", "http://localtest.me/", "http://169.254.1.1/",
+	}
+	for _, u := range internal {
+		if d := call(nil, u, u); d.Allow {
+			t.Errorf("target allowed: %q", u)
+		}
+		if d := call(nil, "web", u); d.Allow {
+			t.Errorf("url argument allowed: %q", u)
+		}
+		if d := call([]string{"net:internal"}, u, u); !d.Allow && !strings.Contains(u, "169.254.") && !strings.Contains(u, "。") { // the ideographic full stop is itself a traversal marker
+			t.Errorf("opt-in still denied: %q %v", u, d.Reasons)
+		}
+	}
+	for _, u := range []string{"http://169.254.169.254/latest", "http://metadata.google.internal/", "http://[fd00:ec2::254]/"} {
+		if d := call([]string{"net:internal"}, u, u); d.Allow {
+			t.Errorf("metadata allowed with net:internal: %q", u)
+		}
+	}
+}
+
+// Encoded and Unicode dots must not slip past a prefix scope.
+func TestEncodedTraversalDenied(t *testing.T) {
+	ev := NewEvaluator("", "", false)
+	a := models.AgentIdentity{AgentID: "a", AllowedTools: []string{"read_doc"}, AllowedTargets: []string{"hr/"}, MaxRisk: "low"}
+	for _, target := range []string{
+		"hr/%252e%252e/finance/x", "hr/%252E%252E/finance/x", "hr/%2e%2e/finance/x", "hr/..%252ffinance/x", "hr/\uff0e\uff0e/finance/x", "hr/\u3002\u3002/finance/x",
+		"hr/\uff61\uff61/finance/x", "hr/\u2025/finance/x", "hr/%25252e%25252e/finance/x", "hr/%00/x",
+	} {
+		if ev.Evaluate(context.Background(), a, false, "read_doc", target, target, models.RiskLow).Allow {
+			t.Errorf("traversal allowed: %q", target)
+		}
+	}
+	if !ev.Evaluate(context.Background(), a, false, "read_doc", "hr/handbook/v2.1", "hr/handbook/v2.1", models.RiskLow).Allow {
+		t.Error("honest path denied")
 	}
 }

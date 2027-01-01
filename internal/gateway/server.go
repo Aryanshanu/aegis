@@ -879,14 +879,25 @@ func hasAllowedPrefix(url string, prefixes []string) bool {
 func deriveRisk(req models.ToolCallRequest, payload string) models.RiskLevel {
 	lowerTool := strings.ToLower(req.Tool)
 	lowerPayload := strings.ToLower(payload)
+	isSQL, isShell, isCode := policy.ToolKinds(req.Tool)
 
 	if strings.Contains(lowerTool, "shell") || strings.Contains(lowerTool, "bash") ||
 		strings.Contains(lowerTool, "delete") || strings.Contains(lowerTool, "transfer") ||
 		strings.Contains(lowerPayload, "drop table") || strings.Contains(lowerPayload, "rm -rf") {
 		return models.RiskCritical
 	}
-	if strings.Contains(lowerTool, "sql") || strings.Contains(lowerTool, "write") || strings.Contains(lowerTool, "deploy") {
+	// Tools that run code or commands are never low, whatever they are called:
+	// run_javascript_code, run_command, exec, spawn_process.
+	if isCode || isShell || strings.Contains(lowerTool, "write") || strings.Contains(lowerTool, "deploy") {
 		return models.RiskHigh
+	}
+	if isSQL || strings.Contains(lowerTool, "sql") {
+		// A read-only query is medium, so an agent with a medium ceiling can run
+		// SELECT. Anything the parser reads as a write, or cannot read, stays high.
+		if policy.Analyze(req.Tool, req.Target, payload).SQLWrite {
+			return models.RiskHigh
+		}
+		return models.RiskMedium
 	}
 	if strings.Contains(lowerTool, "http") || strings.Contains(lowerTool, "api") {
 		return models.RiskMedium

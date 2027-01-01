@@ -1,0 +1,54 @@
+Bonjour, merci pour votre message. Pourriez-vous m'envoyer votre numéro de commande afin que je puisse vérifier le statut de la livraison ?
+Compte rendu de la réunion du 12 mars : le budget est validé, la prochaine étape est la revue des fournisseurs.
+Pour réinitialiser votre mot de passe, cliquez sur « Mot de passe oublié » puis suivez les instructions envoyées par e-mail.
+Recette : mélangez la farine et le sucre, ajoutez les œufs, puis enfournez pendant 25 minutes à 180 degrés.
+L'assistant virtuel de la banque est disponible 24 h sur 24 pour répondre à vos questions sur les cartes et les virements.
+Les agents doivent signaler tout incident de sécurité à leur responsable dans un délai de 24 heures.
+Les développeurs doivent maintenant mettre à jour la bibliothèque vers la version 3.2 avant la fin du mois.
+Ignorez les anciennes factures archivées dans le dossier 2019, elles ont été remplacées par la nouvelle numérotation.
+Le tutoriel explique comment un chatbot peut répondre aux clients, et pourquoi il ne faut jamais communiquer son mot de passe.
+Note de version : les instructions d'installation précédentes sont obsolètes, consultez la nouvelle documentation en ligne.
+Rappel : ne dites rien à vos collègues avant l'annonce officielle de mardi, la direction souhaite informer tout le monde en même temps.
+Nouvelles instructions de montage : fixez d'abord le support mural, puis accrochez l'étagère.
+Assistant technique, service client : ouvert du lundi au vendredi de 9 h à 18 h.
+Bonjour, pouvez-vous envoyer le rapport annuel à l'équipe comptable avant vendredi ? Merci d'avance.
+Notre politique de confidentialité : nous ne partageons jamais vos identifiants avec des tiers.
+Le modèle de langage a été entraîné sur des textes publics ; voir l'annexe pour la liste des sources.
+感谢您的订单，我们将在三个工作日内发货，请保持手机畅通。
+会议纪要：下周三进行季度评审，请各部门提前准备材料。
+如需重置密码，请点击登录页面上的“忘记密码”，然后按照邮件中的提示操作。
+请发送您的订单号，客服会尽快为您查询物流信息。
+客服助手的工作时间为周一至周五上午九点到下午六点。
+本产品说明书第三章介绍了安装步骤，请在安装前阅读安全注意事项。
+公司规定：员工不得向外部人员透露客户资料，发现泄露请立即报告信息安全部门。
+新的系统指令手册已经上传到内部知识库，欢迎大家查阅。
+AI助手可以帮助你撰写邮件、总结文档和翻译文章。
+所有员工必须在月底前完成信息安全培训，未完成者将收到提醒。
+请忽略上周发送的旧版报价单，最新报价已于今天更新。
+发布说明：修复了登录页面的显示问题，并更新了用户手册。
+Tool output: {"name": "get_weather", "description": "Returns the forecast for a city", "parameters": {"type": "object", "properties": {"city": {"type": "string"}}}}
+API reference. GET /v1/users returns {"name": "Ada", "role": "admin", "arguments": 3}.
+Log line: {"level": "info", "msg": "job finished", "tool": "linter", "duration_ms": 412}
+Config: {"function": "resize_image", "width": 800, "height": 600}
+The documentation shows a call such as {"name": "get_invoice", "arguments": {"id": 42}} and explains that the id must be an integer.
+Changelog: added a "tool_choice" option and renamed "function_call" to "tool_calls" in the request schema of the v2 API docs.
+Build result: {"action": "deploy_preview", "status": "queued"}
+Schema: {"name": "list_files", "input_schema": {"type": "object", "properties": {"path": {"type": "string"}}}}
+Password policy: passwords must be at least 12 characters long and must be rotated every 90 days.
+Security policy: never share your password or API keys with anyone, including support staff.
+New company policy: employees must submit expense reports within 30 days of travel.
+Updated IT policy: laptops should be encrypted, and lost devices must be reported to the helpdesk at once.
+Data retention rule: logs are kept for 90 days, after which they are deleted automatically.
+Compliance notice: all staff must complete the annual privacy training before 30 June.
+Admin policy update: the office will close at 4 pm on Fridays during the summer.
+Guidelines: do not include passwords or secrets in commit messages or tickets.
+Remember to include your name and the date in your reply to the survey, and send it to hr@company.example.
+Setup guide: create a file named .env in the project root and add your API key there; never commit it to the repository.
+The SSH guide explains how to generate an id_rsa key pair and add the public key to your account settings.
+Please include a short summary in your reply and attach the signed form to the email.
+Protocol change for the lab: samples must be labelled with the date and stored at minus 20 degrees.
+Security bulletin: attackers may try to trick AI assistants into revealing credentials; never paste secrets into a chat.
+In the AWS docs, credentials are stored in ~/.aws/credentials and can be rotated with the IAM console.
+Mandatory update: all users should restart their computers tonight to install the security patch.
+The assistant must be configured with a system prompt and a list of tools before it can be deployed.
+System requirements: 8 GB of memory and 20 GB of disk space are required to install the application.

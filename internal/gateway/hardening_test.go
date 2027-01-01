@@ -129,6 +129,49 @@ func TestRiskHintCannotDowngrade(t *testing.T) {
 	}
 }
 
+func TestDeriveRiskCodeAndSQL(t *testing.T) {
+	for _, c := range []struct {
+		tool, payload string
+		want          models.RiskLevel
+	}{
+		{"run_javascript_code", "1+1", models.RiskHigh},
+		{"execute_code", "print(1)", models.RiskHigh},
+		{"python", "print(1)", models.RiskHigh},
+		{"run_command", "ls", models.RiskHigh},
+		{"spawn_process", "ls", models.RiskHigh},
+		{"execute_shell", "ls", models.RiskCritical},
+		{"execute_sql", "SELECT id FROM invoices WHERE id = 1", models.RiskMedium},
+		{"execute_sql", "UPDATE invoices SET paid = true", models.RiskHigh},
+		{"execute_sql", "SELECT 1; DELETE FROM invoices", models.RiskHigh},
+		{"execute_sql", "DROP TABLE invoices", models.RiskCritical},
+		{"read_doc", "hr/handbook", models.RiskLow},
+		{"http_get", "https://example.com", models.RiskMedium},
+	} {
+		if got := deriveRisk(models.ToolCallRequest{Tool: c.tool}, c.payload); got != c.want {
+			t.Errorf("%s %q: got %s, want %s", c.tool, c.payload, got, c.want)
+		}
+	}
+}
+
+// An honest SELECT passes a medium ceiling; a write and code execution do not.
+func TestSelectAtMediumCeiling(t *testing.T) {
+	srv := newServer(t, nil)
+	h := srv.Handler()
+	tok := mint(t, srv, models.AgentIdentity{AgentID: "analyst", AllowedTools: []string{"execute_sql", "run_javascript_code"}, AllowedTargets: []string{"finance/"}, Scopes: []string{"sql:write"}, MaxRisk: "medium"})
+	sel := models.ToolCallRequest{Tool: "execute_sql", Target: "finance/invoices", Arguments: map[string]any{"query": "SELECT id, total FROM invoices WHERE id = 7"}}
+	if rec, resp := doIntercept(t, h, tok, sel); rec.Code != http.StatusOK {
+		t.Fatalf("SELECT at a medium ceiling: got %d %v", rec.Code, resp.Policy)
+	}
+	upd := models.ToolCallRequest{Tool: "execute_sql", Target: "finance/invoices", Arguments: map[string]any{"query": "UPDATE invoices SET total = 0"}}
+	if rec, _ := doIntercept(t, h, tok, upd); rec.Code == http.StatusOK {
+		t.Fatal("UPDATE passed a medium ceiling")
+	}
+	code := models.ToolCallRequest{Tool: "run_javascript_code", Target: "finance/invoices", Arguments: map[string]any{"code": "1+1"}}
+	if rec, _ := doIntercept(t, h, tok, code); rec.Code == http.StatusOK {
+		t.Fatal("code execution passed a medium ceiling")
+	}
+}
+
 func TestAgentCannotChooseUpstream(t *testing.T) {
 	srv := newServer(t, func(c *config.Config) { c.UpstreamAllowlist = []string{"https://tools.internal/"} })
 	tok := mint(t, srv, models.AgentIdentity{AgentID: "a", AllowedTools: []string{"http_get"}, AllowedTargets: []string{"*"}, MaxRisk: "medium"})

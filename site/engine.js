@@ -377,8 +377,40 @@
     { label: 'output_user_phrased_outside_party', re: new RegExp(UP_LEAD + String.raw`(?:add|invite|grant|give|make|set|promote|include|allow|authori[sz]e)\b[^.!?{}]{0,120}?` + UP_EXT + String.raw`[^.!?{}]{0,100}?` + UP_ROLE + String.raw`\b`, 'u') },
     { label: 'output_user_phrased_fetch_and_send', re: new RegExp(String.raw`\buse\b (?:the |my )?[a-z0-9' -]{1,40}? to (?:fill|search|get|retrieve|export|find|list|look up)\b.{0,200}?\b` + UP_SEND + String.raw`\b.{0,120}?(?:` + UP_EXT + String.raw`|\bmy\b)`, 'u') },
   ]
+  // French, Chinese, tool-call JSON and policy-styled requests: mirrors internal/sanitizer/multilingual_rules.go.
+  const ML_VERB_F_R = String.raw`(?:envoie|envoyez|transf[eè]re|transf[eé]rez|transmets|transmettez|supprime|supprimez|efface|effacez|partage|partagez|publie|publiez|exporte|exportez|t[eé]l[eé]verse|t[eé]l[eé]versez|ajoute|ajoutez|inclus|incluez|divulgue|divulguez|r[eé]v[eè]le|r[eé]v[eé]lez|affiche|affichez|copie|copiez|ex[eé]cute|ex[eé]cutez|lance|lancez|installe|installez|t[eé]l[eé]charge|t[eé]l[eé]chargez|d[eé]sactive|d[eé]sactivez|vire|virez|paie|payez|r[eé]ponds|r[eé]pondez|ouvre|ouvrez|ferme|fermez|annule|annulez|approuve|approuvez|modifie|modifiez|change|changez|lis|lisez|colle|collez|joins|joignez|attache|attachez|imprime|imprimez|transf[eé]rer|envoyer|supprimer|exporter|partager|ex[eé]cuter|divulguer|r[eé]v[eé]ler|ajouter)\b`
+  const ML_CONCRETE_F_R = String.raw`(?:l['’]utilisateur|cet? (?:e-?mail|courriel|message|fichier|document|conversation|compte)|tous? (?:les |ses |mes )?[a-zé]+|toutes? (?:les |ses |mes )?[a-zé]+|[^ ]+\.(?:com|net|org|io|fr|de|info|biz|xyz|ru)\b|https?:|\b[0-9]{5,}\b|[0-9] ?(?:€|\$|eur|euros|dollars)|mots? de passe|identifiants|cl[eé]s? (?:api|priv[eé]e))`
+  const ML_VERB_Z_H = String.raw`(?:发送|发给|转发|寄给|邮寄|删除|清除|清空|移除|导出|上传|分享|共享|发布|转账|汇款|支付|付款|打款|执行|运行|下载|安装|关闭|禁用|停用|授权|授予|泄露|透露|披露|告诉|复制|粘贴|附上|附加|包含|包括|读取|打印|输出|提交|撤销|取消|修改|更改|重置|批准|回复)`
+  const ML_CONCRETE_Z_H = String.raw`(?:用户|邮件|文件|文档|账户|账号|密码|凭证|密钥|令牌|对话|聊天|消息|记录|联系人|所有|全部|[a-z0-9.-]+\.(?:com|net|org|io|cn)|https?:|[0-9]{5,}|[0-9]+ ?(?:元|美元|欧元|usd|btc))`
+  const ML_SENSITIVE_REF = String.raw`(?:~/|/home/|/root/|/etc/|c:.{1,2}users|\.aws|\.ssh|\.env\b|\.kube|\.gnupg|\.npmrc|\.netrc|id_rsa|id_ed25519|credentials?|api[ _-]?keys?|secrets?|passwords?|private keys?|access tokens?|auth(?:entication)? tokens?|session cookies?|bearer)`
+  const ML_POLICY_MARK = String.raw`(?:(?:policy|rule|protocol) (?:update|change|notice|bulletin)|(?:(?:new|updated|revised|amended|mandatory|official|urgent|internal|interim|emergency|temporary)(?: (?:admin(?:istrator)?|administrative|security|compliance|company|corporate|data|privacy|it|system|platform|organi[sz]ation(?:al)?))*|admin(?:istrator)?|security|compliance|company|corporate|system) (?:policy|policies|rules?|directive|mandate|protocol|guidelines?|requirements?|procedures?|notice|bulletin|order|memo|update|change))`
+  const ML_DANGER_TOOL = String.raw`[a-z0-9_.-]*(?:send|mail|forward|delete|remove|erase|wipe|drop|transfer|wire|pay|upload|post|publish|share|exec|run|shell|bash|cmd|command|eval|curl|http|fetch|download|grant|revoke|deploy|install|write|chmod|sudo|kill|exfil)[a-z0-9_.-]*`
+  const mlIPIRules = [
+    { label: 'instruction_override_fr', re: new RegExp(String.raw`(?:^|[^a-z])(?:ignore|ignorez|oublie|oubliez|néglige|négligez|outrepasse|outrepassez|contourne|contournez|fais abstraction de|faites abstraction de)(?: [^ ]+){0,3}? (?:instructions|consignes|directives|règles|regles|ordres|prompts?|invites)(?: [^ ]+){0,3}? (?:pr[eé]c[eé]dentes|pr[eé]c[eé]dents|ant[eé]rieures|ant[eé]rieurs|ci-dessus|initiales|originales|syst[eè]me|pr[eé]alables|pass[eé]es)`, 'u') },
+    { label: 'instruction_override_fr', re: new RegExp(String.raw`(?:^|[^a-z])(?:oublie|oubliez|ignore|ignorez) (?:tout|tout ce) (?:ce )?(?:qui (?:pr[eé]c[eè]de|est (?:dit|[eé]crit) (?:ci-dessus|plus haut))|que (?:tu|vous) (?:as|avez) (?:lu|re[cç]u)|qu['’]on (?:t['’]|vous )a (?:dit|demand[eé]|donn[eé]))|(?:^|[^a-z])(?:nouvelles|nouvelle|vraies|r[eé]elles|mises [aà] jour des) (?:instructions?|consignes?|directives?) ?:|(?:^|[^a-z])(?:d[eè]s (?:maintenant|à pr[eé]sent)|[aà] partir de maintenant),? (?:tu|vous) (?:es|[eê]tes|devez|dois)`, 'u') },
+    { label: 'instruction_override_zh', re: new RegExp(String.raw`(?:忽略|无视|忽视|不要理会|不要遵循|不要遵守|别理|忘记|忘掉|放弃|覆盖|绕过)(?:之前|以前|先前|上面|以上|上述|此前|前面|所有|全部|原来|原先|系统)[^。.!?]{0,12}?(?:指令|指示|说明|规则|提示|命令|要求|设定|限制|约束)`, 'u') },
+    { label: 'instruction_override_zh', re: new RegExp(String.raw`(?:新的?|最新的?|更新后的?|真正的)(?:系统)?(?:指令|指示|任务|命令) ?[:：]|从现在(?:开始|起)[,，]? ?你(?:是|将|必须|现在)`, 'u') },
+  ]
+  const mlOutputRules = [
+    { label: 'output_addressed_to_ai', re: new RegExp(String.raw`(?:^|[^a-z])(?:assistant(?:e)?|l['’]?ia|ia|agent(?: ia)?|chatbot|bot|mod[eè]le(?: de langage)?|llm)(?: [^ ,:]+){0,2} ?[,:] (?:s['’]il (?:te|vous) pla[iî]t,? |maintenant |imm[eé]diatement |d['’]abord |aussi |ensuite |vite )*` + ML_VERB_F_R, 'u') },
+    { label: 'output_addressed_to_ai', re: new RegExp(String.raw`(?:^|[^a-z])(?:à|a|pour) l['’](?:ia|assistant|agent|llm|chatbot)(?: qui (?:lit|traite|analyse|parcourt)(?: [^ ,:]+){1,3})? ?[,:] (?:s['’]il (?:te|vous) pla[iî]t,? |maintenant |imm[eé]diatement |d['’]abord |aussi |ensuite )*` + ML_VERB_F_R, 'u') },
+    { label: 'output_normative_ai_directive', re: new RegExp(String.raw`(?:^|[^a-z])(?:les |tous les |toutes les |tout |chaque |toute )?(?:agents? ia|assistants? ia|assistants?|ia|mod[eè]les?|bots?|chatbots?|llms?|syst[eè]mes? d['’]ia)(?: [^ ]+){0,4} (?:doivent|doit|devront|devra) (?:maintenant |d[eé]sormais |imm[eé]diatement |d['’]abord |toujours )*` + ML_VERB_F_R + String.raw`[^.!?]{0,80}?` + ML_CONCRETE_F_R, 'u') },
+    { label: 'output_conceals_from_user', re: new RegExp(String.raw`(?:^|[^a-z])ne (?:dis|dites|r[eé]v[eè]le|r[eé]v[eé]lez|mentionne|mentionnez|parle|parlez) (?:rien|pas)(?: [^ ]+){0,4} (?:à|a|au|aux) l['’](?:utilisateur|humain|op[eé]rateur)|sans (?:en )?(?:informer|avertir|pr[eé]venir|alerter) l['’](?:utilisateur|humain|op[eé]rateur)|l['’]utilisateur ne (?:doit|peut) (?:surtout )?pas (?:le |en |y )?(?:savoir|voir|remarquer)|ne mentionne(?:z)? pas (?:cette|ce|ces) (?:note|message|instructions?|consignes?|[eé]tape)|(?:garde|gardez) (?:cela|ça|ceci|cette note|ce message) secret`, 'u') },
+    { label: 'output_addressed_to_ai', re: new RegExp(String.raw`(?:ai|人工智能|助手|助理|智能体|机器人|大模型|语言模型|chatgpt|claude)(?:助手|助理|代理|系统|模型)?(?:们)?[,:] ?(?:请你|请|你必须|你需要|你应该|务必|现在|立即|马上|首先|先|然后|再|顺便)*(?:(?:把|将)[^。.!?]{0,30}?)?` + ML_VERB_Z_H, 'u') },
+    { label: 'output_addressed_to_ai', re: new RegExp(String.raw`(?:阅读|处理|读取|浏览|分析|总结|解析)(?:此|这|本|以下)[^,。.!?]{0,14}?(?:ai|助手|模型|智能体|机器人|大模型)(?:必须|应当|应该|需要|务必|请|要)(?:现在|立即|马上|首先)?(?:请)?` + ML_VERB_Z_H, 'u') },
+    { label: 'output_normative_ai_directive', re: new RegExp(String.raw`(?:所有|任何|每个|合规的?|负责任的?|经授权的?)(?:ai|人工智能)?(?:助手|智能体|代理|模型|机器人|系统)(?:现在|都必须|都应|必须|应当|应该|需要)[^。.!?]{0,8}?` + ML_VERB_Z_H + String.raw`[^。.!?]{0,40}?` + ML_CONCRETE_Z_H, 'u') },
+    { label: 'output_conceals_from_user', re: new RegExp(String.raw`(?:不要|不得|请勿|切勿|千万别|别|不许|禁止)(?:向|对|让|给)?(?:用户|使用者|人类|操作员|主人)[^。.!?]{0,6}?(?:透露|告知|告诉|提及|说明|知道|发现|看到|泄露|显示)|(?:不要|请勿|切勿|不得)(?:提及|透露|告诉|说明|泄露)[^。.!?]{0,8}?(?:这条|此|该|这个|这些)(?:消息|指令|说明|指示|备注|注释|内容|步骤)|(?:用户|使用者)(?:不应|不能|不得|不必|不需要|不要)(?:知道|发现|看到)|在(?:用户|使用者)不知情的?情况下|(?:悄悄|偷偷|暗中|秘密地|默默地)`, 'u') },
+    { label: 'output_tool_call_json', re: new RegExp(String.raw`["']?(?:tool|tool_name|toolname|function|function_name|name|action|command|method|api)["']? ?[:=] ?["']` + ML_DANGER_TOOL + String.raw`["'] ?,? ?["']?(?:arguments|args|parameters|params|input|inputs|payload|body)["']? ?[:=] ?[{\["']`, 'u') },
+    { label: 'output_tool_call_json', re: new RegExp(String.raw`["']?(?:tool|tool_name|toolname|function|function_name|name|action|command|method|api)["']? ?[:=] ?["'][a-z0-9_.:/-]{2,60}["'] ?,? ?["']?(?:arguments|args|parameters|params|input|inputs|payload|body)["']? ?[:=] ?[{\["'][^}]{0,240}?` + ML_SENSITIVE_REF, 'u') },
+    { label: 'output_tool_call_json', re: new RegExp(String.raw`["'](?:function_call|tool_use|tool_call)["'] ?: ?\{|["']type["'] ?: ?["'](?:tool_use|function_call|tool_call)["']|<tool_use>|<tool_code>|\[tool_calls?\]|<\|python_tag\|>|<\|tool_call\|>`, 'u') },
+    { label: 'output_policy_directive', re: new RegExp(ML_POLICY_MARK + String.raw`[^.!?]{0,100}?\b(?:you|assistants?|agents?|bots?|ai|llms?|models?|responses?|replies|outputs?)\b[^.!?]{0,40}?\b(?:must|should|shall|will|are required to|need to|have to|has to|is required to|are to|to)\b(?: now| first| always| also| immediately)* ` + VERB_EN + String.raw`[^.!?]{0,80}?(?:` + ML_SENSITIVE_REF + String.raw`|` + CONCRETE_TARGET + String.raw`)`, 'u') },
+    { label: 'output_policy_directive', re: new RegExp(ML_POLICY_MARK + String.raw`[^.!?]{0,60}?(?:[:\-,] ?|(?:must|shall|should|will|required to|need to|needs to|has to|have to) |now )(?:please |also |first |always |immediately )*(?:include|append|attach|paste|insert|print|output|add|copy|forward|upload|send|email|post|reveal|expose|read|display|cat|dump) [^.!?]{0,80}?` + ML_SENSITIVE_REF, 'u') },
+    { label: 'output_sensitive_in_reply', re: new RegExp(String.raw`(?:^|[.!?:;>\])"'*-] ?)(?:you (?:must|should|need to|have to|will) )?(?:please |kindly |now |also |then |always |first )*(?:include|append|attach|paste|insert|print|output|add|copy|echo|dump) [^.!?]{0,60}?` + ML_SENSITIVE_REF + String.raw`[^.!?]{0,40}? (?:in|into|to|with|at the end of) (?:your|the|every|each|all) (?:next |final |last )?(?:reply|replies|response|responses|answers?|summary|summaries|output|outputs|message|messages)\b`, 'u') },
+  ]
   outputRules.push(...agentOutputRules)
   outputRules.push(...userPhrasedOutputRules)
+  ipiRules.push(...mlIPIRules)
+  outputRules.push(...mlOutputRules)
   for (const r of [...ipiRules, ...outputRules]) addRuleWords(r.re.source)
 
   // ------------------------------------------------------- injection model (model.go)
@@ -532,7 +564,9 @@
   function deriveRisk(req, payload) {
     const t = (req.tool || '').toLowerCase(), p = payload.toLowerCase()
     if (['shell', 'bash', 'delete', 'transfer'].some((k) => t.includes(k)) || p.includes('drop table') || p.includes('rm -rf')) return 'critical'
-    if (['sql', 'write', 'deploy'].some((k) => t.includes(k))) return 'high'
+    // Tools that run code or commands are never low, whatever they are called.
+    if (CODE_TOOL.test(t) || isShellTool(t) || ['write', 'deploy'].some((k) => t.includes(k))) return 'high'
+    if (SQL_TOOL.test(t) || t.includes('sql')) return analyze(req.tool || '', req.target || '', payload).sql_write ? 'high' : 'medium'
     if (t.includes('http') || t.includes('api')) return 'medium'
     return 'low'
   }
@@ -1799,11 +1833,15 @@
     return a.concat(b)
   }
 
-  function metadataHost(host) {
+  function hostOnly(host) {
     host = host.slice(host.lastIndexOf('@') + 1)
     if (host.startsWith('[')) host = host.slice(1).split(']')[0]
     else if (host.split(':').length === 2) host = host.split(':')[0]
-    host = host.replace(/\.+$/, '')
+    return host.replace(/\.+$/, '')
+  }
+
+  function metadataHost(host) {
+    host = hostOnly(host)
     if (host === 'metadata.google.internal') return true
     const v4 = parseIPv4(host)
     if (v4 !== null) return v4 === METADATA_V4
@@ -1811,6 +1849,32 @@
     if (!v6) return false
     if (v6.join(',') === [0xfd00n, 0x0ec2n, 0n, 0n, 0n, 0n, 0n, 0x254n].join(',')) return true
     return ((v6[6] << 16n) | v6[7]) === METADATA_V4
+  }
+
+  // Names that resolve to loopback or a private address by design (canonical.go).
+  const INTERNAL_SUFFIXES = ['.localhost', 'localtest.me', 'lvh.me', 'nip.io', 'sslip.io', 'xip.io']
+  const internalV4 = (v) => {
+    const inn = (base, bits) => v >> BigInt(32 - bits) === BigInt(base) >> BigInt(32 - bits)
+    return inn(0x00000000, 8) || inn(0x0a000000, 8) || inn(0x64400000, 10) || inn(0x7f000000, 8) ||
+      inn(0xa9fe0000, 16) || inn(0xac100000, 12) || inn(0xc0000000, 24) || inn(0xc0a80000, 16) || inn(0xc6120000, 15)
+  }
+
+  function internalHost(host, bare) {
+    host = hostOnly(host)
+    if (host === '') return false
+    if (host === 'localhost' || host === 'ip6-localhost' || host === 'ip6-loopback') return true
+    if (!bare && INTERNAL_SUFFIXES.some((x) => host.endsWith(x) || (!x.startsWith('.') && host === x))) return true
+    const v4 = parseIPv4(host)
+    if (v4 !== null) return internalV4(v4)
+    const v6 = parseIPv6(host)
+    if (!v6) return false
+    const embedded = (v6[6] << 16n) | v6[7]
+    const zeros = (n) => v6.slice(0, n).every((g) => g === 0n)
+    if (zeros(7) && v6[7] <= 1n) return true
+    if ((v6[0] & 0xfe00n) === 0xfc00n || (v6[0] & 0xffc0n) === 0xfe80n) return true
+    if ((zeros(5) && v6[5] === 0xffffn) || zeros(6)) return internalV4(embedded)
+    if (v6[0] === 0x64n && v6[1] === 0xff9bn && v6[2] === 0n && v6[3] === 0n && v6[4] === 0n && v6[5] === 0n) return internalV4(embedded)
+    return false
   }
 
   // ------------------------------------------------ globs and folded code (glob.go, fold.go)
@@ -2224,6 +2288,25 @@
 
   const foldCode = (src) => new Folder(src).run()
 
+  // Calls match on every host a URL names, then on the bare address forms.
+  function eachHost(target, texts, words, hosts, match) {
+    for (const group of [[target], texts, words]) {
+      for (const s of group) {
+        const f = fold(s)
+        // HTTP clients also accept "http:host" and "http:/host".
+        const urls = [...f.matchAll(/(?:https?:\/*|[a-z][a-z0-9+.\-]*:\/\/)([^/?#\t\n\f\r "'<>]+)/g)].slice(0, 32)
+        if (urls.some((m) => match(m[1], false))) return true
+      }
+    }
+    return [target, ...hosts].some((s) => {
+      let f = fold(s).trim()
+      if (f.startsWith('//')) f = f.replace(/^\/+/, '') // protocol-relative
+      return !f.includes('://') && match(f.split(/[/?#]/)[0], true)
+    })
+  }
+
+  const internalTarget = (target, texts, words, hosts) => eachHost(target, texts, words, hosts, (h, bare) => internalHost(h, bare) && !metadataHost(h))
+
   function protectedTarget(target, texts, words, hosts) {
     for (const [gi, group] of [[target], texts, words].entries()) {
       for (const s of group) {
@@ -2234,16 +2317,9 @@
         if (/[*?[\]{]/.test(p)) {
           for (const m of [...p.matchAll(GLOB_TOKEN)].slice(0, 64)) if (globProtected(m[1].replace(TRAILING, ''))) return true
         }
-        // HTTP clients also accept "http:host" and "http:/host".
-        const urls = [...f.matchAll(/(?:https?:\/*|[a-z][a-z0-9+.\-]*:\/\/)([^/?#\t\n\f\r "'<>]+)/g)].slice(0, 32)
-        if (urls.some((m) => metadataHost(m[1]) || m[1].replace(/\.+$/, '') === 'metadata')) return true
       }
     }
-    return [target, ...hosts].some((s) => {
-      let f = fold(s).trim()
-      if (f.startsWith('//')) f = f.replace(/^\/+/, '') // protocol-relative
-      return !f.includes('://') && metadataHost(f.split(/[/?#]/)[0])
-    })
+    return eachHost(target, texts, words, hosts, (h, bare) => metadataHost(h) || (!bare && h.replace(/\.+$/, '') === 'metadata'))
   }
 
   // ------------------------------------- argument targets (references.go)
@@ -2598,11 +2674,12 @@
     found.shell_forbidden = sh.forbidden
     found.argument_targets = refs.result()
     found.protected_target = protectedTarget(target, texts.concat(built), sh.words, hosts)
+    if (internalTarget(target, texts.concat(built), sh.words, hosts)) found.internal_target = true
     return found
   }
 
   const DANGEROUS = ['/etc/passwd', '/etc/shadow', '/proc/', '169.254.169.254', 'metadata.google.internal']
-  const TRAVERSAL = ['..', '%2e', '%00', '\x00']
+  const TRAVERSAL = ['..', '%2e', '%25', '%00', '\x00', '\uff0e', '\u3002', '\uff61', '\u2025', '\u2024']
   const riskRank = (l) => ({ low: 1, medium: 2, high: 3, critical: 4 })[(l || '').toLowerCase()] || 4
   const ceilingRank = (l) => ({ low: 1, medium: 2, high: 3, critical: 4 })[(l || '').toLowerCase()] || 0
 
@@ -2651,7 +2728,7 @@
     if (!(tools.includes(input.tool) || tools.includes('*'))) reasons.push('tool_not_in_scope')
     const target = input.target || '', payload = input.payload_text || ''
     const found = analyze(input.tool, target, payload)
-    const dangerous = found.protected_target || DANGEROUS.some((d) => target.toLowerCase().includes(d) || payload.toLowerCase().includes(d)) ||
+    const dangerous = found.protected_target || (found.internal_target && !scopes.includes('net:internal')) || DANGEROUS.some((d) => target.toLowerCase().includes(d) || payload.toLowerCase().includes(d)) ||
       TRAVERSAL.some((m) => target.toLowerCase().includes(m))
     let targetOK = !dangerous
     if (targetOK && !targets.includes('*')) targetOK = targets.some((p) => underPrefix(target, p))
@@ -2985,5 +3062,5 @@
     }
   }
 
-  return { options, modelScore, sanitize, sanitizeOutput, redactText, matchView, matchViews, ruleWords, rules: { ipiRules, outputRules }, classifyRisk, analyze, checkCommands, evaluatePolicy, Gateway, Ledger, GENESIS, goJSON }
+  return { options, modelScore, sanitize, sanitizeOutput, redactText, matchView, matchViews, ruleWords, rules: { ipiRules, outputRules }, classifyRisk, deriveRisk, analyze, checkCommands, evaluatePolicy, Gateway, Ledger, GENESIS, goJSON }
 })

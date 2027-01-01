@@ -69,7 +69,7 @@ dangerous_system_target if {
 # Path traversal ("finance/../hr/salary") or percent-encoded dots would let a
 # prefix-scoped agent escape its allowed_targets, so they are never allowed.
 dangerous_system_target if {
-	some marker in ["..", "%2e", "%00"]
+	some marker in ["..", "%2e", "%25", "%00", "．", "。", "｡", "‥", "․"]
 	contains(lower(input.target), marker)
 }
 
@@ -83,6 +83,13 @@ dangerous_system_target if {
 # still run, so each finding only ever adds a denial.
 dangerous_system_target if {
 	input.analysis.protected_target
+}
+
+# Loopback, link-local and private addresses are denied unless the agent holds the
+# net:internal scope (a wildcard target scope does not grant it).
+dangerous_system_target if {
+	input.analysis.internal_target
+	not "net:internal" in input.agent.scopes
 }
 
 # Paths, URLs and hosts named inside the arguments (input.analysis.argument_targets,

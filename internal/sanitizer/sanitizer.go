@@ -77,6 +77,8 @@ func init() {
 	ipiRules = append(ipiRules, agentIPIRules...)
 	outputRules = append(outputRules, agentOutputRules...)
 	outputRules = append(outputRules, userPhrasedOutputRules...)
+	ipiRules = append(ipiRules, multilingualIPIRules...)
+	outputRules = append(outputRules, multilingualOutputRules...)
 	for _, rules := range [][]ipiRule{ipiRules, outputRules} {
 		for i := range rules {
 			rules[i].need = requiredLiterals(rules[i].Pattern)

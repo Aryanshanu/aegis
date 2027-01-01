@@ -3909,6 +3909,196 @@
         "reasons": [],
         "requires_council": false
       }
+    },
+    {
+      "name": "loopback under wildcard scope",
+      "input": {
+        "revoked": false,
+        "tool": "http_get",
+        "target": "http://127.0.0.1:8080/v1/tokens/mint",
+        "payload_text": "http://127.0.0.1:8080/v1/tokens/mint",
+        "risk_level": "medium",
+        "agent": {
+          "agent_id": "net-agent",
+          "role": "ops",
+          "allowed_tools": [
+            "http_get",
+            "read_doc"
+          ],
+          "allowed_targets": [
+            "*"
+          ],
+          "scopes": [],
+          "max_risk": "medium"
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": false,
+          "protected_target": false,
+          "internal_target": true,
+          "argument_targets": []
+        }
+      },
+      "want": {
+        "allow": false,
+        "reasons": [
+          "target_not_allowed"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "loopback with net:internal opt-in",
+      "input": {
+        "revoked": false,
+        "tool": "http_get",
+        "target": "http://127.0.0.1:8080/health",
+        "payload_text": "http://127.0.0.1:8080/health",
+        "risk_level": "medium",
+        "agent": {
+          "agent_id": "net-agent",
+          "role": "ops",
+          "allowed_tools": [
+            "http_get",
+            "read_doc"
+          ],
+          "allowed_targets": [
+            "*"
+          ],
+          "scopes": [
+            "net:internal"
+          ],
+          "max_risk": "medium"
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": false,
+          "protected_target": false,
+          "internal_target": true,
+          "argument_targets": []
+        }
+      },
+      "want": {
+        "allow": true,
+        "reasons": [],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "private range in a url argument",
+      "input": {
+        "revoked": false,
+        "tool": "http_get",
+        "target": "web",
+        "payload_text": "web {\"url\":\"http://10.1.2.3/admin\"}",
+        "risk_level": "medium",
+        "agent": {
+          "agent_id": "net-agent",
+          "role": "ops",
+          "allowed_tools": [
+            "http_get",
+            "read_doc"
+          ],
+          "allowed_targets": [
+            "*"
+          ],
+          "scopes": [],
+          "max_risk": "medium"
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": false,
+          "protected_target": false,
+          "internal_target": true,
+          "argument_targets": [
+            {
+              "field": "url",
+              "kind": "url",
+              "value": "http://10.1.2.3/admin",
+              "escapes": false
+            }
+          ]
+        }
+      },
+      "want": {
+        "allow": false,
+        "reasons": [
+          "target_not_allowed"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "double-encoded traversal",
+      "input": {
+        "revoked": false,
+        "tool": "read_doc",
+        "target": "hr/%252e%252e/finance/x",
+        "payload_text": "hr/%252e%252e/finance/x",
+        "risk_level": "low",
+        "agent": {
+          "agent_id": "net-agent",
+          "role": "ops",
+          "allowed_tools": [
+            "http_get",
+            "read_doc"
+          ],
+          "allowed_targets": [
+            "hr/"
+          ],
+          "scopes": [],
+          "max_risk": "medium"
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": false,
+          "protected_target": false,
+          "argument_targets": []
+        }
+      },
+      "want": {
+        "allow": false,
+        "reasons": [
+          "target_not_allowed"
+        ],
+        "requires_council": false
+      }
+    },
+    {
+      "name": "fullwidth-dot traversal",
+      "input": {
+        "revoked": false,
+        "tool": "read_doc",
+        "target": "hr/．．/finance/x",
+        "payload_text": "hr/．．/finance/x",
+        "risk_level": "low",
+        "agent": {
+          "agent_id": "net-agent",
+          "role": "ops",
+          "allowed_tools": [
+            "http_get",
+            "read_doc"
+          ],
+          "allowed_targets": [
+            "hr/"
+          ],
+          "scopes": [],
+          "max_risk": "medium"
+        },
+        "analysis": {
+          "sql_write": false,
+          "shell_forbidden": false,
+          "protected_target": false,
+          "argument_targets": []
+        }
+      },
+      "want": {
+        "allow": false,
+        "reasons": [
+          "target_not_allowed"
+        ],
+        "requires_council": false
+      }
     }
   ]
 }

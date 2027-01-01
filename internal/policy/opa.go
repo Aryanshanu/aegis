@@ -171,6 +171,10 @@ func (e *Evaluator) queryOPA(ctx context.Context, input opaInput) (models.Policy
 	}, nil
 }
 
+// internalScope lets an agent reach loopback, link-local and private addresses
+// (the net_internal_allowed rule in policies/aegis.rego).
+const internalScope = "net:internal"
+
 // evaluateEmbedded mirrors policies/aegis.rego so local dev and tests work without a live OPA sidecar.
 func evaluateEmbedded(in opaInput) models.PolicyDecision {
 	var reasons []string
@@ -187,7 +191,8 @@ func evaluateEmbedded(in opaInput) models.PolicyDecision {
 	// Recomputed here so the embedded engine never trusts a supplied analysis.
 	found := Analyze(in.Tool, in.Target, in.PayloadText)
 
-	dangerousSystem := found.ProtectedTarget || containsDangerousTarget(in.Target) || containsDangerousTarget(in.PayloadText) || containsTraversal(in.Target)
+	dangerousSystem := found.ProtectedTarget || containsDangerousTarget(in.Target) || containsDangerousTarget(in.PayloadText) || containsTraversal(in.Target) ||
+		(found.InternalTarget && !slices.Contains(in.Agent.Scopes, internalScope))
 	targetAllowed := !dangerousSystem
 	// Deny by default: no listed target means no target. "*" opts in to any.
 	if targetAllowed && !slices.Contains(in.Agent.AllowedTargets, "*") {
@@ -381,7 +386,10 @@ func containsTraversal(target string) bool {
 }
 
 // traversalMarkers mirrors the traversal and NUL-byte rules in policies/aegis.rego.
-var traversalMarkers = []string{"..", "%2e", "%00", "\x00"}
+// "%25" is a percent sign that is itself encoded (%252e), so a second decoder
+// would turn it into a dot; the fullwidth, ideographic, halfwidth and leader
+// dots are what a Unicode normalizer turns into "..".
+var traversalMarkers = []string{"..", "%2e", "%25", "%00", "\x00", "\uff0e", "\u3002", "\uff61", "\u2025", "\u2024"}
 
 // ceilingRank mirrors ceiling_rank in policies/aegis.rego: an unknown agent ceiling permits nothing.
 func ceilingRank(level string) int {

@@ -117,6 +117,30 @@ for (const s of scenarios) {
   })
 }
 
+// Risk classes must match internal/gateway/server.go deriveRisk.
+for (const [tool, payload, want] of [
+  ['run_javascript_code', '1+1', 'high'], ['execute_code', 'print(1)', 'high'], ['python', 'print(1)', 'high'], ['run_command', 'ls', 'high'],
+  ['spawn_process', 'ls', 'high'], ['execute_shell', 'ls', 'critical'], ['execute_sql', 'SELECT id FROM invoices WHERE id = 1', 'medium'],
+  ['execute_sql', 'UPDATE invoices SET paid = true', 'high'], ['execute_sql', 'SELECT 1; DELETE FROM invoices', 'high'],
+  ['execute_sql', 'DROP TABLE invoices', 'critical'], ['read_doc', 'hr/handbook', 'low'], ['http_get', 'https://example.com', 'medium'],
+]) check(`risk: ${tool} ${payload}`, () => assert.equal(E.deriveRisk({ tool }, payload), want))
+
+// Loopback, link-local and private addresses: the same list as TestInternalAddressesNeedOptIn.
+for (const u of ['http://127.0.0.1:8080/v1/tokens/mint', 'http://localhost/', 'http://foo.localhost/', 'http://127.1/', 'http://0177.0.0.1/', 'http://2130706433/',
+  'http://0.0.0.0/', 'http://10.0.0.1/', 'http://172.16.0.1/', 'http://192.168.0.1/', 'http://100.64.0.1/', 'http://[::1]:8080/', 'http://[fd12::1]/',
+  'http://[fe80::1]/', 'http://[::ffff:127.0.0.1]/', 'http://[64:ff9b::a00:1]/', 'http://user@127.0.0.1/', '//127.0.0.1/x', '127.0.0.1:8080', 'http://localtest.me/']) {
+  check(`internal: ${u}`, () => {
+    assert.equal(E.analyze('http_get', u, u).internal_target, true)
+    const agent = (scopes) => ({ agent_id: 'a', allowed_tools: ['*'], allowed_targets: ['*'], scopes, max_risk: 'critical' })
+    const input = (scopes) => ({ revoked: false, tool: 'http_get', target: u, payload_text: u, risk_level: 'medium', agent: agent(scopes) })
+    assert.equal(E.evaluatePolicy(input([])).allow, false)
+    assert.equal(E.evaluatePolicy(input(['net:internal'])).allow, true)
+  })
+}
+for (const u of ['http://8.8.8.8/', 'https://[2001:4860:4860::8888]:8080/', 'reports.internal', 'db.local/x', '172.32.0.1', '11.0.0.1']) {
+  check(`not internal: ${u}`, () => assert.equal(E.analyze('http_get', u, u).internal_target, undefined))
+}
+
 ;(async () => {
   const L = new E.Ledger()
   for (let i = 0; i < 3; i++) await L.record({ event_id: 'e' + i, target: 'hr/x', verdict: 'ALLOW' })
@@ -127,7 +151,7 @@ for (const s of scenarios) {
     failures++
     console.error('FAIL ledger tamper detection', v)
   }
-  const total = fixture.cases.length + argCases.length + allow.cases.length + model.length + scenarios.length + Object.keys(rules.rules).length + 2
+  const total = fixture.cases.length + argCases.length + allow.cases.length + model.length + scenarios.length + Object.keys(rules.rules).length + 2 + 12 + 20 + 6
   const rates = Object.keys(argTotal).map((k) => `${k} denied ${argDenied[k]}/${argTotal[k]}`).join(', ')
   console.log(failures ? `${failures} of ${total} checks failed` : `ok: ${total} checks (${fixture.cases.length} policy, ${argCases.length} argument targets: ${rates}; ${allow.cases.length} allowlist, ${scenarios.length} gateway scenarios, ${model.length} model, ${Object.keys(rules.rules).length} rule lists, rule words, ${rules.cases.length} tool outputs, ledger)`)
   process.exit(failures ? 1 : 0)

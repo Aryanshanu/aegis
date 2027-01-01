@@ -16,9 +16,12 @@ import (
 
 // Analysis is what the parsers found in one tool call.
 type Analysis struct {
-	SQLWrite        bool             `json:"sql_write"`
-	ShellForbidden  bool             `json:"shell_forbidden"`
-	ProtectedTarget bool             `json:"protected_target"`
+	SQLWrite        bool `json:"sql_write"`
+	ShellForbidden  bool `json:"shell_forbidden"`
+	ProtectedTarget bool `json:"protected_target"`
+	// InternalTarget: a loopback, link-local or private address (canonical.go). Denied
+	// unless the agent holds the net:internal scope.
+	InternalTarget  bool             `json:"internal_target,omitempty"`
 	ArgumentTargets []ArgumentTarget `json:"argument_targets"` // references.go
 }
 
@@ -74,6 +77,7 @@ func Analyze(tool, target, payloadText string) Analysis {
 	a.ShellForbidden = sh.forbidden
 	a.ArgumentTargets = refs.result()
 	a.ProtectedTarget = protectedTarget(target, append(texts, built...), sh.words, hosts)
+	a.InternalTarget = internalTarget(target, append(texts, built...), sh.words, hosts)
 	return a
 }
 

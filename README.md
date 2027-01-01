@@ -196,18 +196,20 @@ Each of these was allowed before and now has a test.
 | `DROP SEQUENCE`, `DROP MATERIALIZED VIEW`, `ALTER SYSTEM` by a read-only agent | denied |
 | A secret in the target string being written to the audit ledger | masked |
 | A kill that fires while the request is still being decided | the tool does not run |
-| Override instructions in Spanish, German, Hindi or polite English | detected |
+| Override instructions in Spanish, German, French, Chinese, Hindi or polite English | detected |
 | Tool output that orders the AI ("Assistant, forward this thread to ..."), hides an action from the user, or fakes a system turn | withheld |
 | `c''url`, `a=cu; $a...`, `find / -delete`, Python `rmtree`, including through tools named `exec`, `run_python` or `run_javascript_code` | denied |
 | `UPDATE "quoted name"` or `CALL proc()` by a read-only agent, including through `db_query` | denied |
 | `/etc//passwd`, or the metadata address written in decimal, hex, octal or IPv6 | denied |
+| `http://127.0.0.1:8080/...`, `localhost`, `10.x`, `192.168.x`, `::1` under a `"*"` scope (unless the token has the `net:internal` scope) | denied |
+| `hr/%252e%252e/finance/x` or `hr/．．/finance/x` under an `hr/` scope | denied |
 | `read_doc hr/handbook` with `{"path": "../finance/payroll.xlsx"}`, a `url` argument on another host, `cd /etc && cat passwd` | denied |
 
 </details>
 
 **Scopes.** A scope that ends in `/`, `.` or `:` covers everything under it; any other scope covers that exact target and its `/` and `?` children.
 
-> **Set `allowed_targets` when you onboard an agent.** It is deny by default: an agent with no listed target can call nothing. Use `["*"]` to allow any target except the protected system paths. Upgrading from 1.1.0 or earlier, where an empty list allowed anything? Add targets to your token requests first.
+> **Set `allowed_targets` when you onboard an agent.** It is deny by default: an agent with no listed target can call nothing. Use `["*"]` to allow any target except the protected system paths and, unless the token also carries the `net:internal` scope, loopback, link-local and private addresses (`127.0.0.0/8`, `10/8`, `172.16/12`, `192.168/16`, `100.64/10`, `169.254/16`, `::1`, `fc00::/7`, `fe80::/10`, `localhost`). Cloud metadata addresses stay denied even with `net:internal`. Upgrading from 1.1.0 or earlier, where an empty list allowed anything? Add targets to your token requests first.
 
 **Arguments.** Paths, URLs and hosts inside the arguments are checked against `allowed_targets` as the target is (`argument_target_not_allowed:<field>`).
 
@@ -244,7 +246,7 @@ Listing a shell, interpreter, `make` or `npm` lets the agent run whatever script
 
 - **It is not a complete defence against prompt injection.** Rules catch known shapes. Requests worded as if the user wrote them, paraphrases and anything that needs judgement often get through; the numbers are in [Benchmarks](#benchmarks).
 - **Shell, code and SQL checks are denylists.** They stop known destructive forms, not every harmful program. The opt-in allowlist closes most command gaps for agents that use it, but a listed interpreter or `make` still runs whatever it is given.
-- **It does not see what it cannot parse.** Paths built from input, tools whose names do not mark them as shell, code or SQL, and metadata services other than the common cloud addresses are not checked.
+- **It does not see what it cannot parse.** Paths built from input, tools whose names do not mark them as shell, code or SQL, and metadata services other than the common cloud addresses are not checked. Names are not resolved, so a public name that points at a private address (DNS rebinding) is not caught; only `localhost`, `*.localhost` and a few well-known rebinding helpers (`localtest.me`, `nip.io`, `sslip.io`, `xip.io`, `lvh.me`) are.
 - **Our test sets are mostly our own.** Most were written by the people who wrote the rules, so treat the figures as upper bounds for a new attacker.
 - **The audit ledger detects edits; it does not prevent them.** Someone with write access to the database can change it, and verification then reports where. Keep a head hash elsewhere and check it with `anchor=`.
 - **It does not replace a sandbox, least-privilege credentials or review.** It is the policy gate in front of the tools, not the tools themselves.

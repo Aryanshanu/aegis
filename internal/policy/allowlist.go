@@ -42,6 +42,12 @@ func isShellTool(name string) bool {
 // commandTool mirrors command_tool in policies/aegis.rego.
 func commandTool(name string) bool { return isShellTool(name) || codeTool.MatchString(name) }
 
+// ToolKinds reports which parsers apply to a tool name: SQL, shell-like, or code execution.
+func ToolKinds(tool string) (sql, shell, code bool) {
+	name := strings.ToLower(tool)
+	return sqlTool.MatchString(name), isShellTool(name), codeTool.MatchString(name)
+}
+
 // Limits on an allowlist, checked when a token is minted.
 const (
 	maxCommandRules = 256

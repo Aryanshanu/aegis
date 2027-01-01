@@ -131,8 +131,8 @@ func parseIPv6(s string) ([]uint64, bool) {
 	return append(a, b...), true
 }
 
-// metadataHost reports whether host names a cloud metadata service in any spelling.
-func metadataHost(host string) bool {
+// hostOnly strips userinfo, brackets, a port and trailing dots from an authority.
+func hostOnly(host string) string {
 	if i := strings.LastIndexByte(host, '@'); i >= 0 {
 		host = host[i+1:]
 	}
@@ -141,7 +141,12 @@ func metadataHost(host string) bool {
 	} else if strings.Count(host, ":") == 1 {
 		host, _, _ = strings.Cut(host, ":")
 	}
-	host = strings.TrimRight(host, ".")
+	return strings.TrimRight(host, ".")
+}
+
+// metadataHost reports whether host names a cloud metadata service in any spelling.
+func metadataHost(host string) bool {
+	host = hostOnly(host)
 	if host == "metadata.google.internal" {
 		return true
 	}
@@ -157,6 +162,107 @@ func metadataHost(host string) bool {
 		return true
 	}
 	return v6[6]<<16|v6[7] == metadataIPv4
+}
+
+// internalSuffixes are names that resolve to loopback or a private address by design.
+// Corporate suffixes such as .internal and .local are left alone: honest traffic uses them.
+var internalSuffixes = []string{".localhost", "localtest.me", "lvh.me", "nip.io", "sslip.io", "xip.io"}
+
+// internalV4 reports loopback, link-local, RFC 1918, CGNAT, "this network" and
+// benchmarking/protocol-assignment ranges.
+func internalV4(v uint64) bool {
+	in := func(base uint64, bits uint) bool { return v>>(32-bits) == base>>(32-bits) }
+	return in(0x00000000, 8) || in(0x0A000000, 8) || in(0x64400000, 10) || in(0x7F000000, 8) ||
+		in(0xA9FE0000, 16) || in(0xAC100000, 12) || in(0xC0000000, 24) || in(0xC0A80000, 16) ||
+		in(0xC6120000, 15)
+}
+
+// internalHost reports whether host is loopback, link-local or private in any
+// spelling inet_aton accepts, in IPv6 (including mapped and NAT64 forms) or by a
+// name that always resolves there. Cloud metadata is covered by metadataHost.
+func internalHost(host string, bare bool) bool {
+	host = hostOnly(host)
+	if host == "" {
+		return false
+	}
+	if host == "localhost" || host == "ip6-localhost" || host == "ip6-loopback" {
+		return true
+	}
+	// A bare target such as "reports.internal" may be a namespace, not a host.
+	for _, suffix := range internalSuffixes {
+		if !bare && (strings.HasSuffix(host, suffix) || (!strings.HasPrefix(suffix, ".") && host == suffix)) {
+			return true
+		}
+	}
+	if v4, ok := parseIPv4(host); ok {
+		return internalV4(v4)
+	}
+	v6, ok := parseIPv6(host)
+	if !ok {
+		return false
+	}
+	embedded := v6[6]<<16 | v6[7]
+	zeros := func(n int) bool {
+		for _, g := range v6[:n] {
+			if g != 0 {
+				return false
+			}
+		}
+		return true
+	}
+	switch {
+	case zeros(7) && v6[7] <= 1: // :: and ::1
+		return true
+	case v6[0]&0xfe00 == 0xfc00, v6[0]&0xffc0 == 0xfe80: // unique local, link-local
+		return true
+	case zeros(5) && v6[5] == 0xffff, zeros(6):
+		return internalV4(embedded)
+	case v6[0] == 0x64 && v6[1] == 0xff9b && v6[2] == 0 && v6[3] == 0 && v6[4] == 0 && v6[5] == 0:
+		return internalV4(embedded)
+	}
+	return false
+}
+
+// eachHost calls match on every host named by a URL in the target, texts or words,
+// and on the bare address forms of the target and host-like arguments.
+func eachHost(target string, texts, words, hosts []string, match func(host string, bare bool) bool) bool {
+	for _, group := range [][]string{{target}, texts, words} {
+		for _, s := range group {
+			f := fold(s)
+			for _, m := range urlHost.FindAllStringSubmatch(f, 32) {
+				if match(m[1], false) {
+					return true
+				}
+			}
+		}
+	}
+	// A bare address: the target or a host-like argument without a scheme.
+	for _, s := range append([]string{target}, hosts...) {
+		f := strings.TrimSpace(fold(s))
+		if strings.Contains(f, "://") {
+			continue
+		}
+		if strings.HasPrefix(f, "//") { // protocol-relative
+			f = strings.TrimLeft(f, "/")
+		}
+		if i := strings.IndexAny(f, "/?#"); i >= 0 {
+			f = f[:i]
+		}
+		if match(f, true) {
+			return true
+		}
+	}
+	return false
+}
+
+// internalTarget reports a call that names a loopback, link-local or private
+// address. Unlike protectedTarget it is an opt-out: agents holding the
+// "net:internal" scope may reach such hosts.
+func internalTarget(target string, texts, words, hosts []string) bool {
+	// Metadata addresses are link-local too; protectedTarget already denies them for everyone.
+	return eachHost(target, texts, words, hosts, func(h string, bare bool) bool {
+		return internalHost(h, bare) && !metadataHost(h)
+	})
 }
 
 // protectedTarget checks the target, every argument string, every dequoted shell
@@ -182,28 +288,9 @@ func protectedTarget(target string, texts, words, hosts []string) bool {
 					}
 				}
 			}
-			for _, m := range urlHost.FindAllStringSubmatch(f, 32) {
-				if metadataHost(m[1]) || strings.TrimRight(m[1], ".") == "metadata" {
-					return true
-				}
-			}
 		}
 	}
-	// A bare address: the target or a host-like argument without a scheme.
-	for _, s := range append([]string{target}, hosts...) {
-		f := strings.TrimSpace(fold(s))
-		if strings.Contains(f, "://") {
-			continue
-		}
-		if strings.HasPrefix(f, "//") { // protocol-relative
-			f = strings.TrimLeft(f, "/")
-		}
-		if i := strings.IndexAny(f, "/?#"); i >= 0 {
-			f = f[:i]
-		}
-		if metadataHost(f) {
-			return true
-		}
-	}
-	return false
+	return eachHost(target, texts, words, hosts, func(h string, bare bool) bool {
+		return metadataHost(h) || (!bare && strings.TrimRight(h, ".") == "metadata")
+	})
 }
