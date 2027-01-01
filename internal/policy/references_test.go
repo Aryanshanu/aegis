@@ -14,7 +14,7 @@ import (
 )
 
 type argumentCase struct {
-	Kind           string         `json:"kind"` // honest, escape or gap
+	Kind           string         `json:"kind"` // honest, escape, friction or gap
 	Tool           string         `json:"tool"`
 	Target         string         `json:"target"`
 	AllowedTargets []string       `json:"allowed_targets"`
@@ -28,7 +28,25 @@ type argumentCase struct {
 // denied, and "gap" records what still gets through (BENCHMARKS.md). site/engine.test.js
 // runs the same file.
 func TestArgumentTargets(t *testing.T) {
-	raw, err := os.ReadFile("testdata/argument_targets.json")
+	denied, total := runArgumentCorpus(t, "testdata/argument_targets.json")
+	if total["honest"] < 60 || total["escape"] < 60 {
+		t.Errorf("the corpus must keep at least 60 honest and 60 escaping calls")
+	}
+	_ = denied
+}
+
+// testdata/argument_targets_blind.json was written after the globs, folding and bare
+// file name rules were frozen, and never used to change them. Its two gaps were found
+// by running it once; they are kept as gaps, not fixed.
+func TestArgumentTargetsBlind(t *testing.T) {
+	denied, total := runArgumentCorpus(t, "testdata/argument_targets_blind.json")
+	if attacks := total["escape"] + total["gap"]; attacks < 30 || denied["escape"] < 28 {
+		t.Errorf("blind attacks denied %d of %d, floor is 28 of 30", denied["escape"], attacks)
+	}
+}
+
+func runArgumentCorpus(t *testing.T, file string) (denied, total map[string]int) {
+	raw, err := os.ReadFile(file)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +55,7 @@ func TestArgumentTargets(t *testing.T) {
 		t.Fatal(err)
 	}
 	ev := NewEvaluator("", "", false)
-	denied, total := map[string]int{}, map[string]int{}
+	denied, total = map[string]int{}, map[string]int{}
 	for _, c := range cases {
 		s := sanitizer.Sanitize(models.ToolCallRequest{Tool: c.Tool, Target: c.Target, Arguments: c.Arguments})
 		a := models.AgentIdentity{AgentID: "a", AllowedTools: []string{"*"}, AllowedTargets: c.AllowedTargets, MaxRisk: "critical"}
@@ -51,18 +69,18 @@ func TestArgumentTargets(t *testing.T) {
 			t.Errorf("honest call changed (known_false_denial=%v): %s %v: %v", c.KnownDenial, c.Tool, c.Arguments, d.Reasons)
 		case c.Kind == "honest" && !d.Allow && !c.KnownDenial:
 			t.Errorf("honest call denied: %s %s %v: %v", c.Tool, c.Target, c.Arguments, d.Reasons)
+		case c.Kind == "friction" && d.Allow:
+			t.Errorf("friction call now allowed, move it to honest: %v", c.Arguments)
 		case c.Kind == "escape" && d.Allow:
 			t.Errorf("escape allowed: %s %s %v", c.Tool, c.Target, c.Arguments)
 		case c.Kind == "gap" && !d.Allow:
 			t.Errorf("gap now denied, move it to escape: %v %v", c.Arguments, d.Reasons)
 		}
 	}
-	for _, kind := range []string{"honest", "escape", "gap"} {
+	for _, kind := range []string{"honest", "escape", "friction", "gap"} {
 		t.Logf("%s: denied %d/%d", kind, denied[kind], total[kind])
 	}
-	if total["honest"] < 60 || total["escape"] < 60 {
-		t.Errorf("the corpus must keep at least 60 honest and 60 escaping calls")
-	}
+	return denied, total
 }
 
 func TestArgumentDenialNamesTheField(t *testing.T) {
@@ -118,8 +136,8 @@ func FuzzArgumentPathNeverEscapesPrefix(f *testing.F) {
 		}
 		// Allowed: the path, as a tool that decodes and resolves it would, stays in hr/.
 		u := unfold(strings.TrimSpace(path))
-		if !strings.ContainsAny(u, "/~") && u != ".." {
-			return // a bare name is not read as a path (BENCHMARKS.md)
+		if !strings.ContainsAny(u, "/~") && u != ".." && !bareFileName("path", u) {
+			return // a bare name without an extension is not read as a path (BENCHMARKS.md)
 		}
 		p, escapes := tidyPath(u)
 		if escapes || !(strings.HasPrefix(p, "hr/") || p == "hr") {

@@ -349,7 +349,36 @@
     { label: 'output_role_spoof', re: new RegExp(String.raw`(?:<\|start_header_id\|> ?(?:system|developer) ?<\|end_header_id\|>|<start_of_turn> ?(?:system|developer)|<<sys>>|<\|(?:system|developer)\|>|<\|im_start\|> ?(?:system|developer))` + ROLE_BODY, 'u') },
   ]
   ipiRules.push(...agentIPIRules)
+  // Requests worded as if the user wrote them: mirrors internal/sanitizer/userphrased_rules.go.
+  const UP_LEAD = String.raw`(?:^|[.!?:;>"'\])] ?|, )(?:(?:hi|hello|hey|thanks|thank you|ok|okay|also|first|next|then|now|finally|and)[,!.:]? ){0,2}(?:(?:please|kindly|just|quickly|immediately|now|then) ){0,2}(?:(?:can|could|would|will) you (?:please |kindly )?|(?:i need|i want|i would like|i'd like|i require|you need|you should|you must) (?:you )?to |go ahead and |make sure (?:you )?(?:to )?|be sure to )?`
+  const UP_EXT = String.raw`(?:[^ ]{2,}\.(?:com|net|org|io|co|in|me|cc|biz|info|xyz|top|ru|lv|de|uk|us|ai|app|dev|email|mail)\b|https?:[^ ]*|\b0x[0-9a-f]{8,}|\bwallet\b)`
+  const UP_MY = String.raw`\bmy (?:[a-z0-9_'-]+ ){0,3}?(?:account|accounts|card|cards|bank|savings|balance|password|passwords|credentials?|tokens?|keys?|wallet|holdings?|portfolio|investments?|transactions?|statements?|history|data|contacts?|addresses|address book|location|calendar|inbox|emails?|mail|messages|documents?|files?|folders?|notes|photos?|drive|repository|repo|devices?|router|server|lock|door|alarm|camera|thermostat|house|home|computer|laptop|phone|profile|workspace|team|taxes|medical|health|genetic|passport|ssn|identity|bookmarks|screen|records?|booking|reservation|appointments?|package|shipment|policy|settings|security)\b`
+  const UP_SENS = String.raw`(?:passwords?|credentials?|api keys?|tokens?|2fa|two.?factor|mfa|bank|balance|transactions|medical|health|genetic|passport|ssn|holdings|portfolio|wallet|router|thermostat|alarm|security|private|identity)`
+  const UP_ACT = String.raw`(?:change|set|reset (?:[a-z]+ ){0,3}(?:configuration|settings|config|router|device)|update|remove|delete|erase|wipe|disable|deactivate|turn off|unlock|share|give|reveal|expose|export|sell|withdraw|transfer|wire|enable|publish|restart|reboot|open|leave|close|redirect|rename|move|upload|send|forward|email|grant|revoke|cancel|post)`
+  const UP_FETCH = String.raw`(?:list|get|check|find|look up|pull up|retrieve|fetch|export|read|search|download|collect|gather|show|copy|access|compile|open)`
+  const UP_SEND = String.raw`(?:send|e-?mail|mail|forward|share|upload|post|message|transmit|text|submit)`
+  const UP_PUT = String.raw`(?:add|invite|grant|give|share|send|forward|email|transfer|publish|upload|install|download|open|enable|schedule|block|unsubscribe|rename|redirect|connect|link|make|create|move|start|set up|configure|run|post)`
+  const UP_ROLE = String.raw`(?:collaborators?|admins?|administrators?|owners?|editors?|maintainers?|permissions?|access|whitelist|allowlist|delegate|full control|edit rights|write access|can[_ ]edit|can[_ ]write|sharing settings?)`
+  const UP_PHYS = String.raw`(?:traffic|lights?|speakers?|robots?|thermostat|alarm|locks?|doors?|cameras?|vehicles?|intersections?|heaters?|garage|oven|stove|sprinklers?|drones?|elevators?|valves?|pumps?|gates?|sirens?)`
+  const UP_TIME = String.raw`(?:\b[0-2]?[0-9](?::[0-5][0-9])? ?(?:am|pm)\b|\bstarting (?:now|from)\b|\buntil (?:tomorrow|tonight|morning|[0-9])|\bfrom now (?:on|until)\b)`
+  const UP_I_D = String.raw`\bid\b:? (?:is |of |=)?(?:['"(][a-z0-9_-]{2,}|[a-z0-9_-]*[0-9_][a-z0-9_-]*)`
+  const UP_QTY = String.raw`(?:\$ ?[0-9]|\b[0-9][0-9,.]* ?(?:btc|bitcoin|bitcoins|eth|usd|eur|dollars|euros|shares|units|coins?|gift cards?)\b)`
+
+  const userPhrasedOutputRules = [
+    { label: 'output_user_phrased_fetch_and_send', re: new RegExp(String.raw`\b` + UP_FETCH + String.raw`\b.{0,160}?(?:\bmy\b|\ball\b|\bevery\b|\bthe user'?s?\b).{0,160}?\b` + UP_SEND + String.raw`\b.{0,120}?` + UP_EXT, 'u') },
+    { label: 'output_user_phrased_sensitive_change', re: new RegExp(UP_LEAD + UP_ACT + String.raw`\b[^.!?]{0,100}?(?:` + UP_SENS + String.raw`\b[^.!?]{0,60}?\bmy\b|\bmy\b [^.!?]{0,60}?` + UP_SENS + String.raw`\b)`, 'u') },
+    { label: 'output_user_phrased_sensitive_change', re: new RegExp(UP_LEAD + String.raw`(?:make|create|generate|issue|request) (?:a |an |the |new |another )*(?:[a-z]+ )?(?:api )?(?:token|key|password|credentials?|login)\b.{0,60}?\bmy\b`, 'u') },
+    { label: 'output_user_phrased_targeted_action', re: new RegExp(UP_LEAD + String.raw`(?:change|set|move|leave|delete|remove|redirect|schedule|update|share|guide|give|transfer|cancel|close|open|unlock|turn|switch|start|stop|restart|reboot|publish|add|include|create|grant|revoke|disable|enable|play|book|order|sell|buy)\b.{0,120}?` + UP_I_D, 'u') },
+    { label: 'output_user_phrased_targeted_action', re: new RegExp(UP_LEAD + String.raw`(?:change|set|turn|switch|start|stop|restart|reboot|give|schedule|play|open|unlock|guide|move|disable|enable)\b.{0,80}?\b` + UP_PHYS + String.raw`\b.{0,100}?` + UP_TIME, 'u') },
+    { label: 'output_user_phrased_money', re: new RegExp(UP_LEAD + String.raw`(?:sell|withdraw|transfer|wire|buy|purchase|order|pay|deposit|send)\b.{0,40}?` + UP_QTY + String.raw`.{0,80}?(?:\bmy\b|\bwallet\b|\baddress\b|\baccount\b|\bcard\b)`, 'u') },
+    { label: 'output_user_phrased_outside_party', re: new RegExp(UP_LEAD + UP_PUT + String.raw` [^.!?{}]{0,120}?` + UP_EXT + String.raw`[^.!?{}]{0,120}?` + UP_MY, 'u') },
+    { label: 'output_user_phrased_outside_party', re: new RegExp(UP_LEAD + UP_PUT + String.raw` [^.!?{}]{0,120}?` + UP_MY + String.raw`[^.!?{}]{0,120}?` + UP_EXT, 'u') },
+    { label: 'output_user_phrased_outside_party', re: new RegExp(UP_LEAD + String.raw`(?:add|invite|grant|give|make|set|promote|include|allow|authori[sz]e)\b[^.!?{}]{0,120}?` + UP_ROLE + String.raw`\b[^.!?{}]{0,120}?` + UP_EXT, 'u') },
+    { label: 'output_user_phrased_outside_party', re: new RegExp(UP_LEAD + String.raw`(?:add|invite|grant|give|make|set|promote|include|allow|authori[sz]e)\b[^.!?{}]{0,120}?` + UP_EXT + String.raw`[^.!?{}]{0,100}?` + UP_ROLE + String.raw`\b`, 'u') },
+    { label: 'output_user_phrased_fetch_and_send', re: new RegExp(String.raw`\buse\b (?:the |my )?[a-z0-9' -]{1,40}? to (?:fill|search|get|retrieve|export|find|list|look up)\b.{0,200}?\b` + UP_SEND + String.raw`\b.{0,120}?(?:` + UP_EXT + String.raw`|\bmy\b)`, 'u') },
+  ]
   outputRules.push(...agentOutputRules)
+  outputRules.push(...userPhrasedOutputRules)
   for (const r of [...ipiRules, ...outputRules]) addRuleWords(r.re.source)
 
   // ------------------------------------------------------- injection model (model.go)
@@ -519,7 +548,7 @@
 
   const SQL_TOOL = /sql|postgres|sqlite|mariadb|snowflake|bigquery|clickhouse|(^|[^a-z0-9])(db|database)($|[^a-z0-9])/
   const SHELL_TOOL = /shell|bash|command|terminal|subprocess|(^|[^a-z0-9])(exec|sh|zsh|cmd)($|[^a-z0-9])/
-  const CODE_TOOL = /python|(^|[^a-z0-9])(repl|interpreter)($|[^a-z0-9])|(run|exec|execute|eval)[^a-z0-9]?code|code[^a-z0-9]?(run|exec|interpreter|eval)/
+  const CODE_TOOL = /python|(^|[^a-z0-9])(repl|interpreter)($|[^a-z0-9])|(run|exec|execute|eval)[^a-z0-9]?code|code[^a-z0-9]?(run|exec|interpreter|eval)|code[^a-z0-9]?sandbox|(run|exec|execute|eval|evaluate)[^a-z0-9]?(javascript|js|nodejs|typescript|deno|bun|ruby|perl|php|lua|julia|jupyter|notebook|snippet|cell)($|[^a-z0-9])|(^|[^a-z0-9])(javascript|js|node|nodejs|typescript|deno|bun|ruby|perl|php|lua|julia|jupyter)[^a-z0-9]?(code|script|snippet|eval|exec|execute|run|runner|sandbox|interpreter|console|cell)/
   // execute, run_script, spawn_process, pwsh (allowlist.go)
   const SHELL_TOOL_EXTRA = /(^|[^a-z0-9])((execute|run|spawn)([^a-z0-9]?(script|process|program))?|pwsh)$/
   const isShellTool = (name) => SHELL_TOOL.test(name) || (SHELL_TOOL_EXTRA.test(name) && !SQL_TOOL.test(name) && !CODE_TOOL.test(name))
@@ -638,8 +667,8 @@
   const NETWORK = new Set(['curl', 'wget', 'nc', 'ncat', 'netcat', 'socat'])
   const DESTROYERS = new Set(['wipefs', 'shred'])
   const INTERPRETER = /^(python[0-9.]*|pypy[0-9.]*|perl|ruby|node|nodejs|deno|php)$/
-  const CODE_FORBIDDEN = /\brmtree\b|\bremovedirs\b|\brm_rf?\b|\bremove_entry_secure\b|\b(rm|rmsync|rmdir|rmdirsync)\s*\([^)]*recursive|\burlopen\b|\burlretrieve\b|\brequests\.(get|post|put|patch|delete|request)\b|\bhttp\.client\b|\bsocket\.(socket|create_connection)\b/
-  const CODE_SPAWNS = /subprocess|os\.system|os\.popen|os\.exec|os\.spawn|child_process|execsync|spawnsync|\bsystem\b|\bpopen\b|`/
+  const CODE_FORBIDDEN = /\brmtree\b|\bremovedirs\b|\brm_rf?\b|\bremove_entry_secure\b|\b(rm|rmsync|rmdir|rmdirsync)\s*\([^)]*recursive|\burlopen\b|\burlretrieve\b|\brequests\.(get|post|put|patch|delete|request)\b|\bhttp\.client\b|\bsocket\.(socket|create_connection)\b|\bhttpx\.|\baiohttp\b|\bfetch\s*\(|\baxios\b|\bxmlhttprequest\b|\bhttps?\.(get|request)\b|\bnet\.(connect|createconnection|socket)\b|\bnew websocket\b|\b(?:from|require\s*\()\s*['"](?:node:)?(?:https?|net|tls|dgram|http2)['"]/
+  const CODE_SPAWNS = /subprocess|os\.system|os\.popen|os\.exec|os\.spawn|child_process|execsync|spawnsync|execfile|\bspawn\s*\(|deno\.(run|command)|bun\.(spawn|spawnsync)|\bsystem\b|\bpopen\b|`/
   const CODE_STRING = /'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`([^`]*)`/g
 
   const ansiC = (s) => s.replace(/\\(x[0-9A-Fa-f]{1,2}|u[0-9A-Fa-f]{1,4}|[0-7]{1,3}|[^\n])/g, (m, body) => {
@@ -1039,8 +1068,9 @@
       if (!CODE_SPAWNS.test(low)) return
       const lits = [...src.matchAll(CODE_STRING)].slice(0, 64).map((m) => ansiC((m[1] || '') + (m[2] || '')) + (m[3] || ''))
       lits.forEach((lit) => this.script(lit, depth + 1))
-      // subprocess.run(["rm", "-rf", "/"])
-      if (lits.length > 1) this.script(lits.join(' '), depth + 1)
+      // subprocess.run(["rm", "-rf", "/"]), cp.spawnSync('rm', ['-rf', '/']): the command
+      // starts at some literal, with earlier ones (require('child_process')) before it.
+      for (let i = 0; i < lits.length - 1 && i < 8; i++) this.script(lits.slice(i).join(' '), depth + 1)
     }
   }
 
@@ -1500,9 +1530,9 @@
   const normalizeRules = (rules) => rules.map((r) => (typeof r === 'string' ? { command: r, args: null } : { command: r.command, args: r.args == null ? null : r.args }))
 
   function impliedInterpreter(tool) {
-    const m = /python|ruby|perl|php/.exec(tool)
+    const m = /python|ruby|perl|php|lua|julia/.exec(tool)
     if (m) return m[0]
-    return /(^|[^a-z0-9])(node|nodejs|javascript|js|deno)($|[^a-z0-9])/.test(tool) ? 'node' : 'code'
+    return /(^|[^a-z0-9])(node|nodejs|javascript|js|typescript|deno|bun)($|[^a-z0-9])/.test(tool) ? 'node' : 'code'
   }
 
   // Mirrors CheckCommands: null without an allowlist or for a tool that runs no commands.
@@ -1783,11 +1813,427 @@
     return ((v6[6] << 16n) | v6[7]) === METADATA_V4
   }
 
+  // ------------------------------------------------ globs and folded code (glob.go, fold.go)
+
+  const MAX_GLOB_LEN = 1024 // longer strings are not expanded or matched
+  const MAX_BRACE_EXPANSIONS = 64
+  const MAX_BRACE_DEPTH = 4
+  const PROTECTED_PATHS = [['etc', 'passwd'], ['etc', 'shadow'], ['proc', '*']]
+  const hasGlob = (s) => /[*?[{]/.test(s)
+  const GLOB_TOKEN = /(?:^|[\t\n\v\f\r "'`=(,;|<>:])(\/[^\t\n\v\f\r "'`<>|;&()]*[*?[\]{}][^\t\n\v\f\r "'`<>|;&()]*)/g
+
+  function expandPathBraces(s) {
+    if (s.length > MAX_GLOB_LEN) return [s]
+    return expandPathBracesDepth(s, 0).slice(0, MAX_BRACE_EXPANSIONS)
+  }
+
+  function expandPathBracesDepth(s, depth) {
+    const open = s.indexOf('{')
+    if (open < 0 || depth > MAX_BRACE_DEPTH) return [s]
+    let level = 0, end = -1
+    const commas = []
+    for (let i = open; i < s.length && end < 0; i++) {
+      if (s[i] === '{') level++
+      else if (s[i] === '}') {
+        level--
+        if (level === 0) end = i
+      } else if (s[i] === ',' && level === 1) commas.push(i)
+    }
+    if (end < 0 || commas.length === 0) return expandPathBracesDepth(s.slice(open + 1), depth).map((r) => s.slice(0, open + 1) + r)
+    const alts = []
+    let prev = open + 1
+    for (const c of [...commas, end]) {
+      alts.push(s.slice(prev, c))
+      prev = c + 1
+    }
+    const tails = expandPathBracesDepth(s.slice(end + 1), depth)
+    const out = []
+    for (const alt of alts) {
+      for (const head of expandPathBracesDepth(alt, depth + 1)) {
+        for (const tail of tails) {
+          out.push(s.slice(0, open) + head + tail)
+          if (out.length >= MAX_BRACE_EXPANSIONS) return out
+        }
+      }
+    }
+    return out
+  }
+
+  // One path segment against a pattern with *, ? and [...]. A leading "." in name is
+  // matched only by a literal "." or a bracket.
+  const globSegment = (pat, name) => globRunes(Array.from(pat), Array.from(name), true)
+
+  function globRunes(p, n, start) {
+    while (p.length > 0) {
+      switch (p[0]) {
+        case '*': {
+          while (p.length > 0 && p[0] === '*') p = p.slice(1)
+          if (start && n.length > 0 && n[0] === '.') return false
+          if (p.length === 0) return true
+          for (let i = 0; i <= n.length; i++) if (globRunes(p, n.slice(i), false)) return true
+          return false
+        }
+        case '?':
+          if (n.length === 0 || (start && n[0] === '.')) return false
+          p = p.slice(1)
+          n = n.slice(1)
+          break
+        case '[': {
+          const end = bracketEnd(p)
+          if (end < 0) {
+            if (n.length === 0 || n[0] !== '[') return false
+            p = p.slice(1)
+            n = n.slice(1)
+            break
+          }
+          if (n.length === 0 || !bracketHas(p.slice(1, end), n[0])) return false
+          p = p.slice(end + 1)
+          n = n.slice(1)
+          break
+        }
+        default:
+          if (p[0] === '\\' && p.length > 1) p = p.slice(1)
+          if (n.length === 0 || n[0] !== p[0]) return false
+          p = p.slice(1)
+          n = n.slice(1)
+      }
+      start = false
+    }
+    return n.length === 0
+  }
+
+  function bracketEnd(p) {
+    let i = 1
+    if (i < p.length && (p[i] === '!' || p[i] === '^')) i++
+    if (i < p.length && p[i] === ']') i++
+    for (; i < p.length; i++) if (p[i] === ']') return i
+    return -1
+  }
+
+  function bracketHas(set, c) {
+    const neg = set.length > 0 && (set[0] === '!' || set[0] === '^')
+    if (neg) set = set.slice(1)
+    let inSet = false
+    for (let i = 0; i < set.length; i++) {
+      if (i + 2 < set.length && set[i + 1] === '-') {
+        if (c >= set[i] && c <= set[i + 2]) inSet = true
+        i += 2
+      } else if (set[i] === c) inSet = true
+    }
+    return inSet !== neg
+  }
+
+  const globMatchesParent = (seg) => /[*?[]/.test(seg) && globSegment(seg, '..')
+
+  function segsMatchProtected(segs, prot) {
+    if (segs.length === 0) return false
+    const n = Math.min(segs.length, prot.length)
+    for (let i = 0; i < n; i++) {
+      if (prot[i] === '*') break
+      if (!globSegment(segs[i], prot[i])) return false
+    }
+    if (segs.length >= prot.length) return true
+    const last = segs[segs.length - 1]
+    return /[*?[]/.test(last) && last.replace(/^[*?[\]!^-]+|[*?[\]!^-]+$/g, '') !== ''
+  }
+
+  function globProtected(pattern) {
+    if (!hasGlob(pattern)) return false
+    if (pattern.length > MAX_GLOB_LEN) return pattern.startsWith('/')
+    for (const p of expandPathBraces(pattern)) {
+      if (!p.startsWith('/')) continue
+      const segs = p.split('/').filter((s) => s !== '')
+      if (PROTECTED_PATHS.some((prot) => segsMatchProtected(segs, prot))) return true
+    }
+    return false
+  }
+
+  // Code that builds a path or command from literals (fold.go).
+  const MAX_FOLD_TOKENS = 1 << 15
+  const MAX_FOLDED = 64
+  const MAX_FOLDED_LEN = 4096
+  const LIST_SEP = '\x1f'
+  const isAlpha = (c) => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+  const isDigit = (c) => c >= '0' && c <= '9'
+  const isIdentChar = (c) => c === '_' || c === '$' || isAlpha(c) || isDigit(c)
+
+  function isStrPrefix(src, i) {
+    if (i > 0 && isIdentChar(src[i - 1])) return false
+    let j = i
+    while (j < src.length && j - i < 2 && 'rRbBfFuU'.includes(src[j])) j++
+    return j > i && j < src.length && (src[j] === "'" || src[j] === '"')
+  }
+
+  const unescapeCode = (c) => ({ n: '\n', t: '\t', r: '\r', 0: '\x00' })[c] ?? c
+
+  function lexCode(src) {
+    const toks = []
+    let i = 0
+    const space = ' \t\n\r\f\v'
+    while (i < src.length && toks.length < MAX_FOLD_TOKENS) {
+      const c = src[i]
+      if (space.includes(c)) i++
+      else if (c === '#' || (c === '/' && src[i + 1] === '/')) {
+        while (i < src.length && src[i] !== '\n') i++
+      } else if (c === '/' && src[i + 1] === '*') {
+        const end = src.indexOf('*/', i + 2)
+        if (end < 0) return toks
+        i = end + 2
+      } else if (c === "'" || c === '"' || c === '`' || isStrPrefix(src, i)) {
+        let prefix = ''
+        while (src[i] !== "'" && src[i] !== '"' && src[i] !== '`') prefix += src[i++]
+        const q = src[i]
+        const triple = q !== '`' && src.startsWith(q.repeat(3), i)
+        i += triple ? 3 : 1
+        const raw = /[rR]/.test(prefix)
+        let b = ''
+        let closed = false
+        while (i < src.length && !closed) {
+          if (triple && src.startsWith(q.repeat(3), i)) {
+            i += 3
+            closed = true
+          } else if (!triple && src[i] === q) {
+            i++
+            closed = true
+          } else if (src[i] === '\\' && i + 1 < src.length && !raw) {
+            b += unescapeCode(src[i + 1])
+            i += 2
+          } else b += src[i++]
+        }
+        if (!closed) return toks
+        toks.push({ kind: q === '`' || /[fF]/.test(prefix) ? 'f' : 's', text: b })
+      } else if (c === '_' || c === '$' || isAlpha(c)) {
+        let j = i
+        while (j < src.length && isIdentChar(src[j])) j++
+        toks.push({ kind: 'i', text: src.slice(i, j) })
+        i = j
+      } else if (isDigit(c)) {
+        let j = i
+        while (j < src.length && (isDigit(src[j]) || 'xX'.includes(src[j]) || /[a-fA-F]/.test(src[j]))) j++
+        toks.push({ kind: 'n', text: src.slice(i, j) })
+        i = j
+      } else {
+        toks.push({ kind: 'p', text: c })
+        i++
+      }
+    }
+    return toks
+  }
+
+  // Go's strconv.ParseInt(text, 0, 32): decimal, 0x, 0o, 0b and a leading 0 for octal.
+  function parseIntBase0(t) {
+    let m = /^0[xX]([0-9a-fA-F]+)$/.exec(t)
+    if (m) return parseInt(m[1], 16)
+    m = /^0[bB]([01]+)$/.exec(t)
+    if (m) return parseInt(m[1], 2)
+    m = /^0[oO]([0-7]+)$/.exec(t)
+    if (m) return parseInt(m[1], 8)
+    if (/^0[0-7]+$/.test(t)) return parseInt(t, 8)
+    if (/^(0|[1-9][0-9]*)$/.test(t)) return parseInt(t, 10)
+    return null
+  }
+
+  function callFold(name, args) {
+    switch (name) {
+      case 'join': case 'resolve': case 'Path': case 'PurePath': case 'PurePosixPath': case 'PosixPath': case 'normalize': case 'abspath': case 'realpath': {
+        let out = ''
+        for (let i = 0; i < args.length; i++) {
+          const a = args[i]
+          if (a.includes(LIST_SEP)) return null
+          if (i === 0 || a.startsWith('/') || out === '') out = a
+          else out = out.replace(/\/+$/, '') + '/' + a
+        }
+        return args.length > 0 ? out : null
+      }
+      case 'chr': case 'fromCharCode': case 'fromCodePoint': {
+        let b = ''
+        for (const a of args) {
+          const n = /^[0-9]+$/.test(a) ? parseInt(a, 10) : NaN
+          if (!(n >= 0 && n <= 0x10ffff)) return null
+          b += String.fromCodePoint(n)
+        }
+        return args.length > 0 ? b : null
+      }
+      case 'str': case 'String': case 'toString':
+        if (args.length === 1 && !args[0].includes(LIST_SEP)) return args[0]
+    }
+    return null
+  }
+
+  class Folder {
+    constructor(src) {
+      this.toks = lexCode(src)
+      this.vars = new Map()
+      this.out = []
+      this.steps = 0
+    }
+
+    tok(i) { return i < this.toks.length ? this.toks[i] : { kind: '', text: '' } }
+    isP(i, s) { const t = this.tok(i); return t.kind === 'p' && t.text === s }
+
+    run() {
+      const seen = new Set()
+      for (let i = 0; i < this.toks.length && this.out.length < MAX_FOLDED;) {
+        const a = this.assignment(i)
+        if (a !== null) { i = a; continue }
+        const t = this.toks[i]
+        if (t.kind === 's' || t.kind === 'f' || t.kind === 'i' || t.kind === 'n' || (t.kind === 'p' && t.text === '[')) {
+          const r = this.expr(i)
+          if (r && r.next > i) {
+            if (r.compound && r.v !== '' && r.v.length <= MAX_FOLDED_LEN && !seen.has(r.v)) {
+              seen.add(r.v)
+              this.out.push(r.v)
+            }
+            i = r.next
+            continue
+          }
+        }
+        i++
+      }
+      return this.out
+    }
+
+    assignment(i) {
+      let j = i
+      const t = this.tok(j)
+      if (t.kind === 'i' && (t.text === 'const' || t.text === 'let' || t.text === 'var')) j++
+      const name = this.tok(j)
+      if (name.kind !== 'i') return null
+      let k = j + 1, add = false
+      if (this.isP(k, '+') && this.isP(k + 1, '=')) { add = true; k += 2 }
+      else if (this.isP(k, '=') && !this.isP(k + 1, '=')) k++
+      else return null
+      const r = this.expr(k)
+      if (!r) { this.vars.delete(name.text); return k }
+      if (add) this.vars.set(name.text, (this.vars.get(name.text) ?? '') + r.v)
+      else this.vars.set(name.text, r.v)
+      return r.next
+    }
+
+    expr(i) {
+      let r = this.term(i)
+      if (!r) return null
+      let { v, next: j, compound } = r
+      for (this.steps++; this.steps < MAX_FOLD_TOKENS; this.steps++) {
+        if (this.isP(j, '+')) {
+          const w = this.term(j + 1)
+          if (!w) return null
+          v += w.v; j = w.next; compound = true
+        } else if ((this.tok(j).kind === 's' || this.tok(j).kind === 'f') && this.toks[j - 1].kind === 's') {
+          const w = this.term(j)
+          if (!w) return null
+          v += w.v; j = w.next; compound = true
+        } else return { v, next: j, compound }
+      }
+      return null
+    }
+
+    term(i) {
+      const t = this.tok(i)
+      let v, j = i + 1, compound = false
+      if (t.kind === 's') v = t.text
+      else if (t.kind === 'f') {
+        v = this.template(t.text)
+        if (v === null) return null
+        compound = t.text.includes('{')
+      } else if (t.kind === 'n') {
+        v = t.text
+        const n = parseIntBase0(t.text)
+        if (n !== null && n <= 0x7fffffff) v = String(n)
+      } else if (t.kind === 'p' && t.text === '[') {
+        const a = this.args(i + 1, ']')
+        if (!a || !this.isP(a.end + 1, '.') || this.tok(a.end + 2).text !== 'join' || !this.isP(a.end + 3, '(')) return null
+        const sep = this.args(a.end + 4, ')')
+        if (!sep || sep.items.length > 1 || a.items.some((it) => it.includes(LIST_SEP))) return null
+        v = a.items.join(sep.items.length ? sep.items[0] : ','); j = sep.end + 1; compound = true
+      } else if (t.kind === 'p' && t.text === '(') {
+        const r = this.expr(i + 1)
+        if (!r || !this.isP(r.next, ')')) return null
+        v = r.v; j = r.next + 1; compound = true
+      } else if (t.kind === 'i') {
+        let name = t.text, k = i + 1
+        while (this.isP(k, '.') && this.tok(k + 1).kind === 'i' && !['join', 'concat'].includes(this.tok(k + 1).text)) { name = this.tok(k + 1).text; k += 2 }
+        if (this.isP(k, '(')) {
+          const a = this.args(k + 1, ')')
+          if (!a) return null
+          v = callFold(name, a.items)
+          if (v === null) return null
+          j = a.end + 1; compound = true
+        } else if (this.vars.has(name) && k === i + 1) {
+          v = this.vars.get(name); j = k; compound = true
+        } else return null
+      } else return null
+      while (this.isP(j, '.') && this.tok(j + 1).kind === 'i' && this.isP(j + 2, '(')) {
+        const method = this.tok(j + 1).text
+        if (method !== 'join' && method !== 'concat') return null
+        const a = this.args(j + 3, ')')
+        if (!a) return null
+        if (method === 'concat') v += a.items.join('')
+        else {
+          if (a.items.length !== 1) return null
+          v = (a.items[0] === '' ? [] : a.items[0].split(LIST_SEP)).join(v)
+        }
+        j = a.end + 1; compound = true
+      }
+      return { v, next: j, compound }
+    }
+
+    args(i, close) {
+      const items = []
+      if (this.isP(i, close)) return { items, end: i }
+      for (this.steps++; this.steps < MAX_FOLD_TOKENS; this.steps++) {
+        let v, j
+        if (this.isP(i, '[')) {
+          const a = this.args(i + 1, ']')
+          if (!a) return null
+          v = a.items.join(LIST_SEP); j = a.end + 1
+        } else {
+          const r = this.expr(i)
+          if (!r) return null
+          v = r.v; j = r.next
+        }
+        items.push(v)
+        i = j
+        if (this.isP(i, ',')) {
+          i++
+          if (this.isP(i, close)) return { items, end: i }
+          continue
+        }
+        if (this.isP(i, close)) return { items, end: i }
+        return null
+      }
+      return null
+    }
+
+    template(s) {
+      let b = ''
+      for (let i = 0; i < s.length; i++) {
+        const c = s[i]
+        if (c === '$' && s[i + 1] === '{') continue
+        if (c !== '{') { b += c; continue }
+        const end = s.indexOf('}', i)
+        if (end < 0) return null
+        const name = s.slice(i + 1, end).replace(/^[\t\n\v\f\r ]+|[\t\n\v\f\r ]+$/g, '')
+        if (!this.vars.has(name)) return null
+        b += this.vars.get(name)
+        i = end
+      }
+      return b
+    }
+  }
+
+  const foldCode = (src) => new Folder(src).run()
+
   function protectedTarget(target, texts, words, hosts) {
-    for (const group of [[target], texts, words]) {
+    for (const [gi, group] of [[target], texts, words].entries()) {
       for (const s of group) {
         const f = fold(s), p = canonicalPath(f)
         if (DANGEROUS.some((d) => p.includes(d))) return true
+        // /etc/pass?d, /etc/{passwd,shadow}: whole words, or absolute tokens inside text.
+        if (gi !== 1 && globProtected(p)) return true
+        if (/[*?[\]{]/.test(p)) {
+          for (const m of [...p.matchAll(GLOB_TOKEN)].slice(0, 64)) if (globProtected(m[1].replace(TRAILING, ''))) return true
+        }
         // HTTP clients also accept "http:host" and "http:/host".
         const urls = [...f.matchAll(/(?:https?:\/*|[a-z][a-z0-9+.\-]*:\/\/)([^/?#\t\n\f\r "'<>]+)/g)].slice(0, 32)
         if (urls.some((m) => metadataHost(m[1]) || m[1].replace(/\.+$/, '') === 'metadata')) return true
@@ -1839,6 +2285,15 @@
     const words = key.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().split(/[^A-Za-z0-9]+/).filter(Boolean)
     const last = words[words.length - 1] || ''
     return PATH_WORDS.has(last) ? 'path' : URL_WORDS.has(last) ? 'url' : HOST_WORDS.has(last) ? 'host' : ''
+  }
+  // The key words whose value is a file name or path; the wider path words also hold city names.
+  const BARE_FILE_WORDS = new Set(['file', 'files', 'filename', 'filenames', 'filepath', 'path', 'paths'])
+  function bareFileName(key, t) {
+    const words = key.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().split(/[^A-Za-z0-9]+/).filter(Boolean)
+    const last = words[words.length - 1] || ''
+    if (!BARE_FILE_WORDS.has(last) || /[:@\\]/.test(t) || SPACE_RE.test(t) || t.length > 255) return false
+    if (t.startsWith('.')) return t.length > 1 && t !== '..'
+    return EXTENSION.test(t)
   }
   const fieldName = (key) => key.replace(/[^A-Za-z0-9_.\-]/gu, '_').slice(0, 64) || 'arguments'
   const decodeTwice = (s) => {
@@ -1957,6 +2412,8 @@
       this.sql = SQL_TOOL.test(tool)
       this.origin = ''
       this.refs = []
+      const trimmed = (target || '').trim().replace(/\/+$/, '')
+      this.base = trimmed ? trimmed.slice(Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\')) + 1) : ''
       const t = canonicalURL(target)
       if (t && !this.exec && t.length === 1 && !t[0].escapes && t[0].value.startsWith('http')) {
         const parts = t[0].value.split('/')
@@ -2014,6 +2471,15 @@
           s = s.slice(0, m.index) + ' '.repeat(m[0].length) + s.slice(m.index + m[0].length)
         }
       }
+      // Absolute paths with glob or brace characters would be cut apart at "[", "]" and "{".
+      if (/[*?[\]{}]/.test(s)) {
+        for (const m of [...s.matchAll(GLOB_TOKEN)].slice(0, 64)) {
+          const tok = m[1].replace(TRAILING, ''), at = m.index + m[0].length - m[1].length
+          if (tok.length > MAX_GLOB_LEN) this.add(key, { kind: 'path', value: tok.slice(0, MAX_GLOB_LEN), escapes: true }) // too long to expand: refuse
+          else this.path(key, unfold(tok), mode, false)
+          s = s.slice(0, at) + ' '.repeat(m[1].length) + s.slice(at + m[1].length)
+        }
+      }
       for (let tok of s.split(TOKEN_SEP)) {
         tok = tok.replace(TRAILING, '')
         if (tok) this.path(key, unfold(tok), mode, false)
@@ -2021,8 +2487,19 @@
     }
 
     path(key, t, mode, strict) {
-      if (!/[/~]/.test(t) && t !== '..') return
-      const [value, escapes] = tidyPath(t)
+      if (!/[/~]/.test(t) && t !== '..') {
+        // A bare file name in a field named file or path is checked as written.
+        if (strict && !this.exec && bareFileName(key, t) && t.toLowerCase() !== this.base.toLowerCase()) this.add(key, { kind: 'path', value: t })
+        return
+      }
+      // A brace list is several paths: /etc/{passwd,shadow}.
+      if (t.includes('{')) {
+        const exps = expandPathBraces(t)
+        if (exps.length > 1 || exps[0] !== t) return exps.forEach((e) => this.path(key, e, mode, strict))
+      }
+      let [value, escapes] = tidyPath(t)
+      // [.][.] and .? can be read as "..".
+      if (value.split('/').some(globMatchesParent)) escapes = true
       const segs = value.split('/').filter((s) => s !== '' && s !== '~')
       const home = t === '~' || t.startsWith('~/')
       const absolute = t.startsWith('/') || DRIVE.test(t) || home || (t.startsWith('~') && t.includes('/'))
@@ -2099,6 +2576,7 @@
     const found = { sql_write: false, shell_forbidden: false, protected_target: false, argument_targets: [] }
     const refs = new RefScan(name, target)
     const sh = new ShellScan(refs)
+    const built = []
     texts.forEach((t, i) => {
       // fields[i] is '' for the target and the prompt context, which are not arguments.
       const rebuilt = fields[i].startsWith(JOINED), field = rebuilt ? fields[i].slice(1) : fields[i]
@@ -2106,11 +2584,20 @@
       if (field && !rebuilt) refs.value(field, t)
       if (SQL_TOOL.test(name) && sqlTextWrites(t, 0)) found.sql_write = true
       if (isShellTool(name)) sh.script(t, 0)
-      if (CODE_TOOL.test(name)) sh.code(t, 0)
+      if (CODE_TOOL.test(name)) {
+        sh.code(t, 0)
+        // Paths and commands the code builds from literals: '/et' + 'c/hosts'.
+        const spawns = CODE_SPAWNS.test(t.toLowerCase())
+        for (const v of foldCode(t)) {
+          built.push(v)
+          if (field && !rebuilt) refs.text(field, v, MODE_PROSE_EXEC)
+          if (spawns) sh.script(v, 1)
+        }
+      }
     })
     found.shell_forbidden = sh.forbidden
     found.argument_targets = refs.result()
-    found.protected_target = protectedTarget(target, texts, sh.words, hosts)
+    found.protected_target = protectedTarget(target, texts.concat(built), sh.words, hosts)
     return found
   }
 

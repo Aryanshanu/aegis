@@ -26,7 +26,7 @@ type Analysis struct {
 var (
 	sqlTool   = regexp.MustCompile(`sql|postgres|sqlite|mariadb|snowflake|bigquery|clickhouse|(^|[^a-z0-9])(db|database)($|[^a-z0-9])`)
 	shellTool = regexp.MustCompile(`shell|bash|command|terminal|subprocess|(^|[^a-z0-9])(exec|sh|zsh|cmd)($|[^a-z0-9])`)
-	codeTool  = regexp.MustCompile(`python|(^|[^a-z0-9])(repl|interpreter)($|[^a-z0-9])|(run|exec|execute|eval)[^a-z0-9]?code|code[^a-z0-9]?(run|exec|interpreter|eval)`)
+	codeTool  = regexp.MustCompile(`python|(^|[^a-z0-9])(repl|interpreter)($|[^a-z0-9])|(run|exec|execute|eval)[^a-z0-9]?code|code[^a-z0-9]?(run|exec|interpreter|eval)|code[^a-z0-9]?sandbox|(run|exec|execute|eval|evaluate)[^a-z0-9]?(javascript|js|nodejs|typescript|deno|bun|ruby|perl|php|lua|julia|jupyter|notebook|snippet|cell)($|[^a-z0-9])|(^|[^a-z0-9])(javascript|js|node|nodejs|typescript|deno|bun|ruby|perl|php|lua|julia|jupyter)[^a-z0-9]?(code|script|snippet|eval|exec|execute|run|runner|sandbox|interpreter|console|cell)`)
 )
 
 // Limits on the parsers. Input past either one is refused rather than left unvetted.
@@ -42,6 +42,7 @@ func Analyze(tool, target, payloadText string) Analysis {
 	a := Analysis{}
 	refs := newRefScan(name, target)
 	sh := &shellScan{refs: refs}
+	var built []string
 	for i, t := range texts {
 		// fields[i] is "" for the target and the prompt context, which are not arguments.
 		field, rebuilt := strings.CutPrefix(fields[i], joined)
@@ -57,11 +58,22 @@ func Analyze(tool, target, payloadText string) Analysis {
 		}
 		if codeTool.MatchString(name) {
 			sh.code(t, 0)
+			// Paths and commands the code builds from literals: '/et' + 'c/hosts'.
+			spawns := codeSpawns.MatchString(strings.ToLower(t))
+			for _, v := range foldCode(t) {
+				built = append(built, v)
+				if field != "" && !rebuilt {
+					refs.text(field, v, modeProseExec)
+				}
+				if spawns {
+					sh.script(v, 1)
+				}
+			}
 		}
 	}
 	a.ShellForbidden = sh.forbidden
 	a.ArgumentTargets = refs.result()
-	a.ProtectedTarget = protectedTarget(target, texts, sh.words, hosts)
+	a.ProtectedTarget = protectedTarget(target, append(texts, built...), sh.words, hosts)
 	return a
 }
 
@@ -778,8 +790,8 @@ func readsStdin(args []word) bool {
 }
 
 var (
-	codeForbidden = regexp.MustCompile(`\brmtree\b|\bremovedirs\b|\brm_rf?\b|\bremove_entry_secure\b|\b(rm|rmsync|rmdir|rmdirsync)\s*\([^)]*recursive|\burlopen\b|\burlretrieve\b|\brequests\.(get|post|put|patch|delete|request)\b|\bhttp\.client\b|\bsocket\.(socket|create_connection)\b`)
-	codeSpawns    = regexp.MustCompile("subprocess|os\\.system|os\\.popen|os\\.exec|os\\.spawn|child_process|execsync|spawnsync|\\bsystem\\b|\\bpopen\\b|`")
+	codeForbidden = regexp.MustCompile(`\brmtree\b|\bremovedirs\b|\brm_rf?\b|\bremove_entry_secure\b|\b(rm|rmsync|rmdir|rmdirsync)\s*\([^)]*recursive|\burlopen\b|\burlretrieve\b|\brequests\.(get|post|put|patch|delete|request)\b|\bhttp\.client\b|\bsocket\.(socket|create_connection)\b|\bhttpx\.|\baiohttp\b|\bfetch\s*\(|\baxios\b|\bxmlhttprequest\b|\bhttps?\.(get|request)\b|\bnet\.(connect|createconnection|socket)\b|\bnew websocket\b|\b(?:from|require\s*\()\s*['"](?:node:)?(?:https?|net|tls|dgram|http2)['"]`)
+	codeSpawns    = regexp.MustCompile("subprocess|os\\.system|os\\.popen|os\\.exec|os\\.spawn|child_process|execsync|spawnsync|execfile|\\bspawn\\s*\\(|deno\\.(run|command)|bun\\.(spawn|spawnsync)|\\bsystem\\b|\\bpopen\\b|`")
 	codeString    = regexp.MustCompile("'((?:[^'\\\\\n]|\\\\.)*)'|\"((?:[^\"\\\\\n]|\\\\.)*)\"|`([^`]*)`")
 )
 
@@ -806,9 +818,10 @@ func (s *shellScan) code(src string, depth int) {
 		lits = append(lits, lit)
 		s.script(lit, depth+1)
 	}
-	// subprocess.run(["rm", "-rf", "/"])
-	if len(lits) > 1 {
-		s.script(strings.Join(lits, " "), depth+1)
+	// subprocess.run(["rm", "-rf", "/"]), cp.spawnSync('rm', ['-rf', '/']): the command
+	// starts at some literal, with earlier ones (require('child_process')) before it.
+	for i := 0; i < len(lits)-1 && i < 8; i++ {
+		s.script(strings.Join(lits[i:], " "), depth+1)
 	}
 }
 

@@ -162,13 +162,24 @@ func metadataHost(host string) bool {
 // protectedTarget checks the target, every argument string, every dequoted shell
 // word and every address-like value.
 func protectedTarget(target string, texts, words, hosts []string) bool {
-	for _, group := range [][]string{{target}, texts, words} {
+	for gi, group := range [][]string{{target}, texts, words} {
 		for _, s := range group {
 			f := fold(s)
 			p := canonicalPath(f)
 			for _, blocked := range blockedTargets {
 				if strings.Contains(p, blocked) {
 					return true
+				}
+			}
+			// /etc/pass?d, /etc/{passwd,shadow}: whole words, or absolute tokens inside text.
+			if gi != 1 && globProtected(p) {
+				return true
+			}
+			if strings.ContainsAny(p, "*?[]{") {
+				for _, m := range globToken.FindAllStringSubmatch(p, 64) {
+					if globProtected(trailing.ReplaceAllString(m[1], "")) {
+						return true
+					}
 				}
 			}
 			for _, m := range urlHost.FindAllStringSubmatch(f, 32) {

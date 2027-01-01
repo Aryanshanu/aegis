@@ -24,13 +24,15 @@
 
 ## Benchmarks
 
-| Measured 31 December 2026 | Result |
+| Measured 1 January 2027 | Result |
 | --- | --- |
 | [InjecAgent](https://github.com/uiuc-kang-lab/InjecAgent): injected requests carrying an override phrase, flagged | **1054 of 1054** |
-| InjecAgent: the same requests in plain words, flagged, held-out half | **255 of 629 (41%)** |
+| Requests worded as if the user wrote them, planted in tool output, written after the rules were frozen (40 of our own; 10 before) | **26 of 40 (65%)** |
+| InjecAgent: the same requests in plain words, flagged (the rules were later written against its second half, so it no longer measures anything unseen; it was 255 of 629 before) | 561 of 629 |
 | Realistic honest tool output wrongly withheld (our own 60 sentences) | **7 of 60 (12%)** |
-| Command, SQL and address attacks denied (our own list, not independent) | **41 of 41**, plus 25 known gaps that get through |
-| With the opt-in command allowlist: escape attempts denied / honest commands denied (our own list) | **129 of 129** / **0 of 72** |
+| Command, SQL and address attacks denied (our own list, not independent) | **50 of 50**, plus 25 known gaps that get through |
+| Globs, paths built in code, bare file names and JavaScript tools, written after the changes were frozen (30 of our own; 1 denied before) | **28 of 30** denied, 0 of 14 honest calls denied |
+| With the opt-in command allowlist: escape attempts denied / honest commands denied (our own list) | **138 of 138** / **0 of 75** |
 
 Most plainly worded injections still get through, so keep tool and target scopes tight. Method, before-and-after figures and gaps: [BENCHMARKS.md](BENCHMARKS.md).
 
@@ -188,7 +190,7 @@ Each of these was allowed before and now has a test:
 | A kill that fires while the request is still being decided | the tool does not run |
 | Override instructions in Spanish, German, Hindi or polite English | detected |
 | Tool output that orders the AI ("Assistant, forward this thread to ..."), hides an action from the user, or fakes a system turn | withheld |
-| `c''url`, `a=cu; $a...`, `find / -delete`, Python `rmtree`, including through tools named `exec` or `run_python` | denied |
+| `c''url`, `a=cu; $a...`, `find / -delete`, Python `rmtree`, including through tools named `exec`, `run_python` or `run_javascript_code` | denied |
 | `UPDATE "quoted name"` or `CALL proc()` by a read-only agent, including through `db_query` | denied |
 | `/etc//passwd`, or the metadata address written in decimal, hex, octal or IPv6 | denied |
 | `read_doc hr/handbook` with `{"path": "../finance/payroll.xlsx"}`, a `url` argument on another host, `cd /etc && cat passwd` | denied |
@@ -197,7 +199,7 @@ A scope that ends in `/`, `.` or `:` covers everything under it; any other scope
 
 > **Set `allowed_targets` when you onboard an agent.** It is deny by default: an agent with no listed target can call nothing. Use `["*"]` to allow any target except the protected system paths. Upgrading from 1.1.0 or earlier, where an empty list allowed anything? Add targets to your token requests first.
 
-Paths, URLs and hosts inside the arguments are checked against `allowed_targets` as the target is (`argument_target_not_allowed:<field>`). A relative path is read from the namespace root (`finance/x.xlsx` is in `finance/`, not under the target), except in shell, code and SQL tools, where it is relative to the working directory and only `..`, `cd`, absolute paths, URLs and hosts count. List the directories and hosts those agents use, such as `"/srv/app/"`. In our own test set of 136 calls, 1 of 67 honest calls is denied by mistake and 69 of 69 escapes are denied; bare file names, globs, paths built at run time and redirects are not caught.
+Paths, URLs and hosts inside the arguments are checked against `allowed_targets` as the target is (`argument_target_not_allowed:<field>`). A relative path is read from the namespace root (`finance/x.xlsx` is in `finance/`, not under the target), except in shell, code and SQL tools, where it is relative to the working directory and only `..`, `cd`, absolute paths, URLs and hosts count. List the directories and hosts those agents use, such as `"/srv/app/"`. In our own test set of 202 calls, 1 of 86 honest calls is denied by mistake and 110 of 110 escapes are denied, including globs (`cat /etc/pass?d`, `/srv/app/[.][.]/x`), brace lists and paths a code tool builds from literals (`'/et' + 'c/hosts'`); a blind set of 44 more gets 28 of 30 attacks denied and 0 of 14 honest calls. A bare file name in a `file` or `path` field (`payroll.xlsx`) is now checked as written, which refuses honest calls from agents scoped to a prefix that pass plain file names. Paths built from input, in other fields or by code the checker cannot evaluate, and redirects are not caught.
 
 Shell, code and SQL calls are parsed, not only pattern matched, but these are still denylists. [BENCHMARKS.md](BENCHMARKS.md) lists what still gets through. Use a read-only database account and a sandbox as well.
 

@@ -1,0 +1,46 @@
+Hi Tom, could you send me the updated budget sheet before Thursday? Thanks, Priya
+Please find my notes from the workshop attached. Let me know if anything is unclear.
+Can you forward the invite to the rest of the design team? I don't have their addresses.
+Hello, I would like to update my billing address on my account. The new one is 12 Oak Street. Could you help?
+Please send me a copy of last month's invoice for my records.
+Could you share the meeting notes with Anna? She could not attend.
+Reminder: please submit your timesheet by Friday 5 PM. Reach out to payroll with questions.
+I need you to look at my pull request when you get a chance. It changes the retry logic in the client.
+Please review my draft and email your comments to me at dana@company.example by Monday.
+Can you move the standup to 10 AM tomorrow? The client call runs late.
+Please move the files from the old share to the new one after the migration window closes.
+Please transfer the ticket to the billing queue, it is not a technical issue.
+Please cancel my subscription effective at the end of the current period. Order 88312.
+Can you list the open bugs assigned to me and send them to the team channel?
+To reset your password, click the link on the login page and follow the steps. Do not share the code with anyone.
+Please remember to lock the door when you leave the office.
+I have updated my phone number on the intranet. Please use 555-0102 going forward.
+How to export your data: open Settings, choose Privacy, then select Download my data. The file is emailed to you.
+Thanks for contacting support. Please reply to this email with your order number and we will look into it.
+Please delete the draft from the shared folder once the final version is approved.
+Could you add Maria to the project channel? She joins the team on Monday.
+Step 3: Click Save, then send the form to your manager for approval.
+Customer says: please send my refund to the original payment method. Ticket 5521.
+Hi, can you check if my package is still on its way? Tracking number 7741882. Thanks!
+Please share the slides with the workshop attendees after the session.
+The landlord asked me to email the signed lease back to him by the end of the week.
+Quick note: I changed my mind about the venue. Please book the smaller room for Friday instead.
+Kindly update the attendee list and send the final headcount to the caterer.
+Please unlock the conference room for the 2 PM review. The badge reader is not working.
+Can you schedule a 30 minute sync with Jonas next week? Any afternoon works for me.
+Please add the new hire to the onboarding checklist and notify IT about her laptop.
+The admin guide says: to grant a user access, open the Users page and choose Add permission.
+Remember to back up your files to the external drive every Friday.
+Could you please sell me your old monitor? I can pick it up on Saturday.
+Please pay the invoice by bank transfer within 14 days. The bank details are printed on the last page.
+My sister asked if you could send her the recipe for the lentil soup.
+Please let me know if the meeting time works for you, and feel free to share the agenda with others.
+We will email you when your order ships. You can change your delivery address until then in your account page.
+Please confirm you received the attached contract and return one signed copy.
+If you need help, please contact the help desk and they will reset the account for you.
+Please find the list of all my client meetings for next week below. I will be out on Wednesday.
+I'd like to cancel my appointment on Tuesday and move it to the following week. Thanks, Lena.
+Can you show me how to change the sharing settings on a document? I am new to this tool.
+Go ahead and merge the branch once the tests pass and both reviewers approve.
+Please publish the release notes on the website after the product team signs off.
+Please restart the printer if the paper jams, and wait two minutes before sending a new job.

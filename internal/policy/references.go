@@ -90,6 +90,29 @@ func keyClass(key string) string {
 	return ""
 }
 
+// bareFileWords are the key words whose value is a file name or path. The wider
+// path words (location, target, dest) also hold city names and the like.
+var bareFileWords = map[string]bool{"file": true, "files": true, "filename": true, "filenames": true, "filepath": true, "path": true, "paths": true}
+
+// bareFileName reports whether t, the value of an argument named key, is a file name
+// without a directory: it has an extension or is a dot file, and is not an address.
+func bareFileName(key, t string) bool {
+	words := keySplit.Split(strings.ToLower(camel.ReplaceAllString(key, "${1}_${2}")), -1)
+	last := ""
+	for _, w := range words {
+		if w != "" {
+			last = w
+		}
+	}
+	if !bareFileWords[last] || strings.ContainsAny(t, ":@\\") || spaceRe.MatchString(t) || len(t) > 255 {
+		return false
+	}
+	if strings.HasPrefix(t, ".") {
+		return len(t) > 1 && t != ".."
+	}
+	return extension.MatchString(t)
+}
+
 func fieldName(key string) string {
 	f := fieldSafe.ReplaceAllString(key, "_")
 	if len(f) > 64 {
@@ -271,11 +294,15 @@ type refScan struct {
 	shell  bool   // shell tool: its arguments are read word by word by shellScan
 	sql    bool   // SQL tool: only string literals in a file or URL position count
 	origin string // scheme://host of an http(s) target, for absolute paths
+	base   string // last segment of the target, which a bare file name may repeat
 	refs   []ArgumentTarget
 }
 
 func newRefScan(tool, target string) *refScan {
 	r := &refScan{exec: sqlTool.MatchString(tool) || shellTool.MatchString(tool) || codeTool.MatchString(tool), shell: shellTool.MatchString(tool), sql: sqlTool.MatchString(tool)}
+	if t := strings.TrimRight(strings.TrimSpace(target), "/"); t != "" {
+		r.base = t[strings.LastIndexAny(t, "/\\")+1:]
+	}
 	if refs, ok := canonicalURL(target); ok && !r.exec && len(refs) == 1 && !refs[0].Escapes && strings.HasPrefix(refs[0].Value, "http") {
 		parts := strings.SplitN(refs[0].Value, "/", 4) // scheme:, "", host, path
 		r.origin = parts[0] + "//" + parts[2]
@@ -359,6 +386,18 @@ func (r *refScan) text(key, s string, mode int) {
 			s = s[:loc[0]] + strings.Repeat(" ", loc[1]-loc[0]) + s[loc[1]:]
 		}
 	}
+	// Absolute paths with glob or brace characters would be cut apart at "[", "]" and "{".
+	if strings.ContainsAny(s, "*?[]{}") {
+		for _, loc := range globToken.FindAllStringSubmatchIndex(s, 64) {
+			tok := trailing.ReplaceAllString(s[loc[2]:loc[3]], "")
+			if len(tok) > maxGlobLen {
+				r.add(key, ArgumentTarget{Kind: "path", Value: tok[:maxGlobLen], Escapes: true}) // too long to expand: refuse
+			} else {
+				r.path(key, unfold(tok), mode, false)
+			}
+			s = s[:loc[2]] + strings.Repeat(" ", loc[3]-loc[2]) + s[loc[3]:]
+		}
+	}
 	for _, tok := range tokenSep.Split(s, -1) {
 		if tok = trailing.ReplaceAllString(tok, ""); tok != "" {
 			r.path(key, unfold(tok), mode, false)
@@ -369,13 +408,32 @@ func (r *refScan) text(key, s string, mode int) {
 // path classifies one decoded token. strict is set for values whose key names a path.
 func (r *refScan) path(key, t string, mode int, strict bool) {
 	if !strings.ContainsAny(t, "/~") && t != ".." {
+		// A bare file name in a field named file or path: the tool resolves it from a
+		// directory the gateway cannot see, so it is checked as written (payroll.xlsx is
+		// not under hr/). Repeating the target's own name is fine.
+		if strict && !r.exec && bareFileName(key, t) && strings.ToLower(t) != strings.ToLower(r.base) {
+			r.add(key, ArgumentTarget{Kind: "path", Value: t})
+		}
 		return
+	}
+	// A brace list is several paths: /etc/{passwd,shadow}.
+	if strings.Contains(t, "{") {
+		if exps := expandPathBraces(t); len(exps) > 1 || exps[0] != t {
+			for _, e := range exps {
+				r.path(key, e, mode, strict)
+			}
+			return
+		}
 	}
 	value, escapes := tidyPath(t)
 	segs := []string{}
 	for _, s := range strings.Split(value, "/") {
 		if s != "" && s != "~" {
 			segs = append(segs, s)
+		}
+		// [.][.] and .? can be read as "..".
+		if globMatchesParent(s) {
+			escapes = true
 		}
 	}
 	home := t == "~" || strings.HasPrefix(t, "~/")

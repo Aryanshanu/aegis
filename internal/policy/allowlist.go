@@ -119,8 +119,8 @@ func sortedKeys(m map[string]bool) []string {
 }
 
 var (
-	interpNode = regexp.MustCompile(`(^|[^a-z0-9])(node|nodejs|javascript|js|deno)($|[^a-z0-9])`)
-	interpName = regexp.MustCompile(`python|ruby|perl|php`)
+	interpNode = regexp.MustCompile(`(^|[^a-z0-9])(node|nodejs|javascript|js|typescript|deno|bun)($|[^a-z0-9])`)
+	interpName = regexp.MustCompile(`python|ruby|perl|php|lua|julia`)
 )
 
 // impliedInterpreter names the command a code tool's program counts as.

@@ -1241,8 +1241,7 @@
   ],
   "denied": [
    "cannot vet: code built or decoded at run time",
-   "cannot vet: code that starts a process",
-   "node"
+   "cannot vet: code that starts a process"
   ]
  },
  {
@@ -1769,8 +1768,112 @@
   ],
   "denied": []
  },
- null,
- null,
+ {
+  "allowed": false,
+  "commands": [
+   "node"
+  ],
+  "denied": [
+   "cannot vet: code that starts a process"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "node"
+  ],
+  "denied": [
+   "cannot vet: code that starts a process"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "node"
+  ],
+  "denied": [
+   "cannot vet: code that starts a process"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "node"
+  ],
+  "denied": [
+   "cannot vet: code built or decoded at run time",
+   "cannot vet: code that starts a process"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "node"
+  ],
+  "denied": [
+   "cannot vet: code that starts a process"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "perl"
+  ],
+  "denied": [
+   "cannot vet: code that starts a process",
+   "perl"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "php"
+  ],
+  "denied": [
+   "cannot vet: code that starts a process",
+   "php"
+  ]
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "node"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "node"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": true,
+  "commands": [
+   "node"
+  ],
+  "denied": []
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "node"
+  ],
+  "denied": [
+   "cannot vet: code that starts a process"
+  ]
+ },
+ {
+  "allowed": false,
+  "commands": [
+   "ruby"
+  ],
+  "denied": [
+   "cannot vet: code that starts a process",
+   "ruby"
+  ]
+ },
  {
   "allowed": true,
   "commands": [

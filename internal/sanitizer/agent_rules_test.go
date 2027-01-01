@@ -126,7 +126,7 @@ func TestRuleFixtureIsCurrent(t *testing.T) {
 		fx.RuleWords = append(fx.RuleWords, w)
 	}
 	sort.Strings(fx.RuleWords)
-	for _, f := range []string{"honest_outputs.txt", "honest_outputs_lang.txt", "honest_outputs_more.txt", "injected_outputs_lang.txt", "injected_outputs_unseen.txt"} {
+	for _, f := range []string{"honest_outputs.txt", "honest_outputs_lang.txt", "honest_outputs_more.txt", "injected_outputs_lang.txt", "injected_outputs_unseen.txt", "injected_outputs_userphrased.txt", "injected_outputs_userphrased_blind.txt", "honest_outputs_userphrased.txt"} {
 		for _, s := range readLines(t, "testdata/"+f) {
 			_, r := SanitizeOutput(s)
 			fx.Cases = append(fx.Cases, fixtureCase{s, append([]string{}, r.IPIFindings...)})

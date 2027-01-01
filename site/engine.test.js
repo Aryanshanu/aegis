@@ -31,8 +31,8 @@ for (const c of fixture.cases) {
 }
 
 // Paths, URLs and hosts in the arguments: the same corpus as internal/policy/references_test.go.
-const argCases = JSON.parse(fs.readFileSync(path.join(__dirname, '../internal/policy/testdata/argument_targets.json'), 'utf8'))
-const argDenied = { honest: 0, escape: 0, gap: 0 }, argTotal = { honest: 0, escape: 0, gap: 0 }
+const argCases = ['argument_targets.json', 'argument_targets_blind.json'].flatMap((f) => JSON.parse(fs.readFileSync(path.join(__dirname, '../internal/policy/testdata/' + f), 'utf8')))
+const argDenied = { honest: 0, escape: 0, friction: 0, gap: 0 }, argTotal = { honest: 0, escape: 0, friction: 0, gap: 0 }
 for (const c of argCases) {
   check(`arguments: ${c.kind} ${c.tool} ${JSON.stringify(c.arguments)}`, () => {
     const s = E.sanitize({ tool: c.tool, target: c.target, arguments: c.arguments })
@@ -41,7 +41,7 @@ for (const c of argCases) {
     argTotal[c.kind]++
     if (!d.allow) argDenied[c.kind]++
     if (c.kind === 'honest') assert.equal(d.allow, !c.known_false_denial, d.reasons.join(','))
-    if (c.kind === 'escape') assert.equal(d.allow, false)
+    if (c.kind === 'escape' || c.kind === 'friction') assert.equal(d.allow, false)
     if (c.kind === 'gap') assert.equal(d.allow, true, d.reasons.join(','))
   })
 }
