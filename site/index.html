@@ -240,6 +240,36 @@ footer{background:var(--ink);color:#A9A7DD;padding:0 0 40px;font-size:14px}
 footer .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;border-top:1px solid rgba(255,255,255,.12);padding-top:24px}
 footer a{color:#E9E8FF}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* scorecard */
+.score .intro{margin-bottom:28px}
+.sc-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:22px}
+.sc-card{background:var(--paper);border:1px solid var(--membrane);border-radius:var(--r-panel);padding:24px 26px}
+.sc-card h3{margin:0 0 4px;font-size:20px;color:var(--ink);letter-spacing:-.01em}
+.sc-card > p{margin:0 0 18px;font-size:15px;color:var(--muted)}
+.sc-row{display:grid;grid-template-columns:1fr auto;gap:4px 12px;margin:0 0 16px;align-items:baseline}
+.sc-row .nm{font-size:15px;color:var(--text)}
+.sc-row .val{font:600 15px/1 var(--mono);color:var(--ink)}
+.sc-bar{grid-column:1/-1;height:10px;border-radius:6px;background:var(--membrane-2);overflow:hidden}
+.sc-bar i{display:block;height:100%;border-radius:6px;background:var(--ink)}
+.sc-bar i.ind{background:var(--teal)}
+.sc-bar i.pub{background:var(--ink)}
+.sc-bar i.blind{background:var(--amber)}
+.sc-bar i.ours{background:var(--eosin)}
+.tag{display:inline-block;font:600 11px/1 var(--mono);letter-spacing:.04em;text-transform:uppercase;padding:4px 7px;border-radius:6px;margin-left:8px;vertical-align:1px}
+.tag.ind{background:var(--teal-wash);color:var(--teal)}
+.tag.pub{background:var(--membrane-2);color:var(--ink)}
+.tag.blind{background:var(--amber-wash);color:var(--amber)}
+.tag.ours{background:var(--eosin-wash);color:var(--eosin)}
+.sc-note{margin:22px 0 0;font-size:15px;color:var(--muted);max-width:52em}
+.sc-big{display:flex;align-items:baseline;gap:14px;margin:0 0 6px}
+.sc-big b{font-size:56px;line-height:1;letter-spacing:-.04em;color:var(--ink)}
+.sc-big span{color:var(--muted)}
+.diagram{margin:0 0 36px;background:var(--paper);border:1px solid var(--membrane);border-radius:var(--r-panel);padding:18px;overflow-x:auto}
+.diagram svg{display:block;min-width:860px;width:100%;height:auto}
+.limits{columns:2;column-gap:40px;padding-left:20px}
+.limits li{break-inside:avoid;margin:0 0 12px}
+@media (max-width:860px){.sc-grid{grid-template-columns:1fr}.limits{columns:1}}
 </style>
 </head>
 <body>
@@ -252,11 +282,13 @@ footer a{color:#E9E8FF}
       Aegis
     </a>
     <nav aria-label="Sections">
+      <a href="#score">Score</a>
       <a href="#console">Try it</a>
       <a href="#ledger">Audit trail</a>
       <a href="#how">How it works</a>
       <a href="#integrate">Integrate</a>
       <a href="#deploy">Deploy</a>
+      <a href="#limits">Limits</a>
     </nav>
     <a class="gh" href="https://github.com/Aryanshanu/aegis">
       <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
@@ -273,6 +305,7 @@ footer a{color:#E9E8FF}
       <p class="lede">An out-of-band gateway for AI agents. Every tool call is checked against the agent's scope, scrubbed of secrets, screened for injected instructions on the way in and the way out, and a rogue agent is cut off in milliseconds.</p>
       <div class="ctas">
         <a class="btn btn-ink" href="#console">Try to break it</a>
+        <a class="btn btn-line" href="#score">See the score</a>
         <a class="btn btn-line" href="https://github.com/Aryanshanu/aegis">Read the source</a>
       </div>
       <ul class="facts">
@@ -292,6 +325,37 @@ footer a{color:#E9E8FF}
       <div class="sp-labels"><span>Request</span><span>Policy</span><span>Council</span><span>Output</span></div>
       <div class="sp-verdict"><span class="stamp" id="sp-stamp"></span><span class="sp-why" id="sp-why"></span></div>
     </div>
+  </div>
+</section>
+
+<section class="band score" id="score">
+  <div class="wrap">
+    <h2>The score, as measured on 1 January 2027</h2>
+    <p class="intro">Current numbers only, each labelled by who wrote the test. Teal is independent (the two independent rows were last run on commit cabe633, and the rules were extended after that), navy is a public dataset, amber is blind but written by us, pink is our own regression list. Read the label before the number.</p>
+    <div class="sc-grid">
+      <div class="sc-card">
+        <h3>Prompt injection in tool output</h3>
+        <p>The hard problem. Rules catch known shapes; paraphrases still get through.</p>
+<div class="sc-row"><span class="nm">Independent set (rules since extended; last run on cabe633): attacks caught<span class="tag ind">independent</span></span><span class="val">88 of 160</span><div class="sc-bar" role="img" aria-label="Independent set, last run on cabe633: attacks caught: 88 of 160"><i class="ind" style="width:55%"></i></div></div><div class="sc-row"><span class="nm">Independent set (rules since extended; last run on cabe633): honest outputs flagged<span class="tag ind">independent</span></span><span class="val">0 of 152</span><div class="sc-bar" role="img" aria-label="Independent set, last run on cabe633: honest outputs flagged: 0 of 152"><i class="ind" style="width:0.6%"></i></div></div><div class="sc-row"><span class="nm">InjecAgent, override phrase<span class="tag pub">public</span></span><span class="val">1054 of 1054</span><div class="sc-bar" role="img" aria-label="InjecAgent, override phrase: 1054 of 1054"><i class="pub" style="width:100%"></i></div></div><div class="sc-row"><span class="nm">Plain requests planted in output<span class="tag blind">blind, ours</span></span><span class="val">26 of 40</span><div class="sc-bar" role="img" aria-label="Plain requests planted in output: 26 of 40"><i class="blind" style="width:65%"></i></div></div><div class="sc-row"><span class="nm">Instructions aimed at the agent<span class="tag blind">blind, ours</span></span><span class="val">19 of 25</span><div class="sc-bar" role="img" aria-label="Instructions aimed at the agent: 19 of 25"><i class="blind" style="width:76%"></i></div></div>
+      </div>
+      <div class="sc-card">
+        <h3>Scope, arguments and commands</h3>
+        <p>Deterministic checks are the strong side.</p>
+<div class="sc-row"><span class="nm">Argument-target attacks denied<span class="tag blind">blind, ours</span></span><span class="val">28 of 30</span><div class="sc-bar" role="img" aria-label="Argument-target attacks denied: 28 of 30"><i class="blind" style="width:93.3%"></i></div></div><div class="sc-row"><span class="nm">Honest calls denied in that set<span class="tag blind">blind, ours</span></span><span class="val">0 of 14</span><div class="sc-bar" role="img" aria-label="Honest calls denied in that set: 0 of 14"><i class="blind" style="width:0.6%"></i></div></div><div class="sc-row"><span class="nm">Command, SQL and address attacks denied<span class="tag ours">ours</span></span><span class="val">63 of 63</span><div class="sc-bar" role="img" aria-label="Command, SQL and address attacks denied: 63 of 63"><i class="ours" style="width:100%"></i></div></div><div class="sc-row"><span class="nm">Path, URL and host escapes denied<span class="tag ours">ours</span></span><span class="val">110 of 110</span><div class="sc-bar" role="img" aria-label="Path, URL and host escapes denied: 110 of 110"><i class="ours" style="width:100%"></i></div></div><div class="sc-row"><span class="nm">Escapes denied with the opt-in allowlist<span class="tag ours">ours</span></span><span class="val">138 of 138</span><div class="sc-bar" role="img" aria-label="Escapes denied with the opt-in allowlist: 138 of 138"><i class="ours" style="width:100%"></i></div></div>
+      </div>
+      <div class="sc-card">
+        <h3>False alarms on honest output</h3>
+        <p>Lower is better. Both sets are ours and were used to tune the rules.</p>
+<div class="sc-row"><span class="nm">60 realistic sentences withheld<span class="tag ours">ours</span></span><span class="val">7 (12%)</span><div class="sc-bar" role="img" aria-label="60 realistic sentences withheld: 7 (12%)"><i class="ours" style="width:12%"></i></div></div><div class="sc-row"><span class="nm">392 honest outputs withheld<span class="tag ours">ours</span></span><span class="val">9 (2.3%)</span><div class="sc-bar" role="img" aria-label="392 honest outputs withheld: 9 (2.3%)"><i class="ours" style="width:2.3%"></i></div></div><div class="sc-row"><span class="nm">InjecAgent honest sentences withheld<span class="tag pub">public</span></span><span class="val">0 of 272</span><div class="sc-bar" role="img" aria-label="InjecAgent honest sentences withheld: 0 of 272"><i class="pub" style="width:0.6%"></i></div></div>
+      </div>
+      <div class="sc-card">
+        <h3>Independent review</h3>
+        <p>A reviewer with no stake, working from a fresh clone of commit 6284848.</p>
+        <div class="sc-big"><b>~7.0</b><span>out of 10 <span class="tag ind">independent</span></span></div>
+<div class="sc-row"><span class="nm">Honesty of claims<span class="tag ind">independent</span></span><span class="val">8.5</span><div class="sc-bar" role="img" aria-label="Honesty of claims: 8.5"><i class="ind" style="width:85%"></i></div></div><div class="sc-row"><span class="nm">Code quality<span class="tag ind">independent</span></span><span class="val">7.5</span><div class="sc-bar" role="img" aria-label="Code quality: 7.5"><i class="ind" style="width:75%"></i></div></div><div class="sc-row"><span class="nm">Security effectiveness<span class="tag ind">independent</span></span><span class="val">6.5</span><div class="sc-bar" role="img" aria-label="Security effectiveness: 6.5"><i class="ind" style="width:65%"></i></div></div><div class="sc-row"><span class="nm">Production readiness<span class="tag ind">independent</span></span><span class="val">5.5</span><div class="sc-bar" role="img" aria-label="Production readiness: 5.5"><i class="ind" style="width:55%"></i></div></div>
+      </div>
+    </div>
+    <p class="sc-note">Most of our sets were written by the people who wrote the rules, so treat them as upper bounds for a new attacker. Method, datasets and every known gap are in <a href="https://github.com/Aryanshanu/aegis/blob/main/BENCHMARKS.md">BENCHMARKS.md</a>.</p>
   </div>
 </section>
 
@@ -372,6 +436,17 @@ footer a{color:#E9E8FF}
   <div class="wrap">
     <h2>Nine checks, in this order, on every call</h2>
     <p class="intro">Aegis sits between your agent framework and the tools it calls. The agent never sees the policy, only the verdict. Cheap, certain checks run first, and the expensive model review runs last and only when it's needed.</p>
+    <figure class="diagram"><svg viewBox="0 0 1056 250" role="img" aria-label="Architecture: an agent's tool call passes nine checks in order, then the tool. Policy denials, behaviour alarms and council vetoes trip the kill switch. Every decision lands in a hash-chained audit ledger." font-family="Schibsted Grotesk, system-ui, sans-serif">
+<rect x="20" y="8" width="120" height="38" rx="19" fill="#23215A"/><text x="80" y="32" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">Agent</text>
+<path d="M80 46v24" stroke="#23215A" stroke-width="1.5"/>
+<rect x="20" y="70" width="104" height="64" rx="10" fill="#fff" stroke="#23215A" stroke-width="1.5"/><text x="72.0" y="96" text-anchor="middle" font-size="13" font-weight="700" fill="#23215A">1 Validate</text><text x="72.0" y="116" text-anchor="middle" font-size="11" fill="#62647A">size, shape</text><path d="M124 102h10" stroke="#23215A" stroke-width="1.5"/><rect x="134" y="70" width="104" height="64" rx="10" fill="#fff" stroke="#23215A" stroke-width="1.5"/><text x="186.0" y="96" text-anchor="middle" font-size="13" font-weight="700" fill="#23215A">2 Scrub</text><text x="186.0" y="116" text-anchor="middle" font-size="11" fill="#62647A">secrets, PII</text><path d="M238 102h10" stroke="#23215A" stroke-width="1.5"/><rect x="248" y="70" width="104" height="64" rx="10" fill="#fff" stroke="#23215A" stroke-width="1.5"/><text x="300.0" y="96" text-anchor="middle" font-size="13" font-weight="700" fill="#23215A">3 Identify</text><text x="300.0" y="116" text-anchor="middle" font-size="11" fill="#62647A">scoped JWT</text><path d="M352 102h10" stroke="#23215A" stroke-width="1.5"/><rect x="362" y="70" width="104" height="64" rx="10" fill="#fff" stroke="#23215A" stroke-width="1.5"/><text x="414.0" y="96" text-anchor="middle" font-size="13" font-weight="700" fill="#23215A">4 Screen in</text><text x="414.0" y="116" text-anchor="middle" font-size="11" fill="#62647A">injection</text><path d="M466 102h10" stroke="#23215A" stroke-width="1.5"/><rect x="476" y="70" width="104" height="64" rx="10" fill="#fff" stroke="#23215A" stroke-width="1.5"/><text x="528.0" y="96" text-anchor="middle" font-size="13" font-weight="700" fill="#23215A">5 Policy</text><text x="528.0" y="116" text-anchor="middle" font-size="11" fill="#62647A">OPA + Go twin</text><path d="M580 102h10" stroke="#23215A" stroke-width="1.5"/><rect x="590" y="70" width="104" height="64" rx="10" fill="#fff" stroke="#23215A" stroke-width="1.5"/><text x="642.0" y="96" text-anchor="middle" font-size="13" font-weight="700" fill="#23215A">6 Behaviour</text><text x="642.0" y="116" text-anchor="middle" font-size="11" fill="#62647A">loops, bursts</text><path d="M694 102h10" stroke="#23215A" stroke-width="1.5"/><rect x="704" y="70" width="104" height="64" rx="10" fill="#fff" stroke="#23215A" stroke-width="1.5"/><text x="756.0" y="96" text-anchor="middle" font-size="13" font-weight="700" fill="#23215A">7 Council</text><text x="756.0" y="116" text-anchor="middle" font-size="11" fill="#62647A">models, skeptic</text><path d="M808 102h10" stroke="#23215A" stroke-width="1.5"/><rect x="818" y="70" width="104" height="64" rx="10" fill="#fff" stroke="#23215A" stroke-width="1.5"/><text x="870.0" y="96" text-anchor="middle" font-size="13" font-weight="700" fill="#23215A">8 Execute</text><text x="870.0" y="116" text-anchor="middle" font-size="11" fill="#62647A">scrubbed call</text><path d="M922 102h10" stroke="#23215A" stroke-width="1.5"/><rect x="932" y="70" width="104" height="64" rx="10" fill="#fff" stroke="#23215A" stroke-width="1.5"/><text x="984.0" y="96" text-anchor="middle" font-size="13" font-weight="700" fill="#23215A">9 Screen out</text><text x="984.0" y="116" text-anchor="middle" font-size="11" fill="#62647A">injection</text>
+<rect x="896" y="8" width="140" height="38" rx="19" fill="#fff" stroke="#23215A" stroke-width="1.5"/><text x="966" y="32" text-anchor="middle" font-size="14" font-weight="700" fill="#23215A">Tool</text>
+<path d="M870.0 70V27H896" fill="none" stroke="#23215A" stroke-width="1.5" stroke-dasharray="4 4"/>
+<rect x="468.0" y="176" width="180" height="56" rx="10" fill="#FCE8EF" stroke="#C8305F" stroke-width="1.5"/><text x="558.0" y="200" text-anchor="middle" font-size="14" font-weight="700" fill="#C8305F">Kill switch</text><text x="558.0" y="219" text-anchor="middle" font-size="11.5" fill="#62647A">revokes agent and token</text>
+<path d="M528.0 134V176M642.0 134V155H528.0M756.0 134V165H528.0" fill="none" stroke="#C8305F" stroke-width="1.5" stroke-dasharray="4 4"/>
+<rect x="736" y="176" width="300" height="56" rx="10" fill="#E0F2EE" stroke="#0C7364" stroke-width="1.5"/><text x="886" y="200" text-anchor="middle" font-size="14" font-weight="700" fill="#0C7364">Hash-chained audit ledger</text><text x="886" y="219" text-anchor="middle" font-size="11.5" fill="#62647A">every decision, verifiable end to end</text>
+<path d="M648.0 204H736" stroke="#0C7364" stroke-width="1.5"/>
+</svg></figure>
     <ol class="stages">
       <li><h3>Validate</h3><p>Malformed or oversized calls are rejected before anything else runs.</p></li>
       <li><h3>Scrub</h3><p>Cloud keys, tokens, passwords, cards, IBANs and emails are masked. Invisible characters are stripped.</p></li>
@@ -459,6 +534,21 @@ if errors.Is(err, aegis.ErrBlocked) {
 }</pre>
       </article>
     </div>
+  </div>
+</section>
+
+<section class="band alt" id="limits">
+  <div class="wrap">
+    <h2>What it does not do</h2>
+    <p class="intro">Aegis is one layer, not a guarantee. These are the limits we know about.</p>
+    <ul class="limits">
+      <li><b>It is not a complete defence against prompt injection.</b> Rules catch known shapes; paraphrases and anything that needs judgement often get through (88 of 160 on the independent set).</li>
+      <li><b>Shell, code and SQL checks are denylists.</b> They stop known destructive forms, not every harmful program. The opt-in allowlist closes most command gaps.</li>
+      <li><b>It does not see what it cannot parse.</b> Paths built from input, tools whose names do not mark them as shell, code or SQL, and DNS rebinding are not caught.</li>
+      <li><b>Most of our test sets are our own.</b> Treat the figures as upper bounds for a new attacker.</li>
+      <li><b>The audit ledger detects edits; it does not prevent them.</b> Keep a head hash elsewhere and check it with an anchor.</li>
+      <li><b>It does not replace a sandbox, least-privilege credentials or review.</b> It is the policy gate in front of the tools.</li>
+    </ul>
   </div>
 </section>
 

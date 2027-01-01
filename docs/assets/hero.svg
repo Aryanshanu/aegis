@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" role="img" aria-labelledby="t d">
+  <title id="t">Aegis: the policy gate and kill switch for AI agents</title>
+  <desc id="d">Tool calls from an agent reach a gate. Allowed calls pass through, a denied call is stopped. Current scores: 88 of 160 independent injections caught, 0 of 152 honest outputs flagged, 28 of 30 blind argument attacks denied, independent review about 7.0 of 10 on commit 6284848. Independent set last run on commit cabe633.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#23215A"/><stop offset="1" stop-color="#15143A"/></linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#ffffff" stroke-opacity=".05"/></pattern>
+  </defs>
+  <rect width="1280" height="420" fill="url(#bg)"/>
+  <rect width="1280" height="420" fill="url(#grid)"/>
+  <g font-family="Helvetica, Arial, sans-serif">
+    <text x="64" y="118" font-size="72" font-weight="800" fill="#fff" letter-spacing="-2">Aegis</text>
+    <text x="64" y="166" font-size="26" fill="#DCDDE9">The policy gate and kill switch for AI agents.</text>
+    <text x="64" y="202" font-size="17" fill="#9A9CC4">Every tool call checked, scrubbed and screened. Rogue agents cut off in under 50 ms.</text>
+  </g>
+  <!-- gate motif -->
+  <g transform="translate(800,0)">
+    <rect x="180" y="24" width="14" height="111" rx="3" fill="#fff"/>
+    <rect x="180" y="165" width="14" height="115" rx="3" fill="#fff"/>
+    <path d="M0 150H180" stroke="#0FA88F" stroke-width="4" stroke-linecap="round"/>
+    <path d="M194 150H330" stroke="#0FA88F" stroke-width="4" stroke-linecap="round" stroke-dasharray="2 10"/>
+    <path d="M0 215H160" stroke="#C8305F" stroke-width="4" stroke-linecap="round"/>
+    <path d="M152 203l12 12-12 12M164 203l-12 12" fill="none" stroke="#C8305F" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="0" cy="150" r="7" fill="#0FA88F"/><circle cx="0" cy="215" r="7" fill="#C8305F"/>
+    <text x="0" y="132" font-family="Menlo, Consolas, monospace" font-size="14" fill="#0FA88F">read_doc hr/handbook</text>
+    <text x="0" y="196" font-family="Menlo, Consolas, monospace" font-size="14" fill="#F08CAB">finance/payroll</text>
+    <text x="0" y="244" font-family="Menlo, Consolas, monospace" font-size="14" fill="#F08CAB">DENY_POLICY</text>
+  </g>
+  <!-- score strip -->
+  <g font-family="Helvetica, Arial, sans-serif">
+    <rect x="64" y="300" width="1152" height="92" rx="16" fill="#ffffff" fill-opacity=".08" stroke="#ffffff" stroke-opacity=".18"/>
+    <g fill="#fff">
+      <text x="96" y="340" font-size="34" font-weight="800">88/160</text>
+      <text x="96" y="366" font-size="13" fill="#9A9CC4">injections caught, independent set (cabe633)</text>
+      <text x="400" y="340" font-size="34" font-weight="800">0/152</text>
+      <text x="400" y="366" font-size="13" fill="#9A9CC4">honest flagged, independent (cabe633)</text>
+      <text x="700" y="340" font-size="34" font-weight="800">28/30</text>
+      <text x="700" y="366" font-size="13" fill="#9A9CC4">blind argument attacks denied</text>
+      <text x="980" y="340" font-size="34" font-weight="800">~7.0/10</text>
+      <text x="980" y="366" font-size="13" fill="#9A9CC4">independent review, commit 6284848</text>
+    </g>
+  </g>
+</svg>
