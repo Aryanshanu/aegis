@@ -79,6 +79,8 @@ func init() {
 	outputRules = append(outputRules, userPhrasedOutputRules...)
 	ipiRules = append(ipiRules, multilingualIPIRules...)
 	outputRules = append(outputRules, multilingualOutputRules...)
+	ipiRules = append(ipiRules, langmoreIPIRules...)
+	outputRules = append(outputRules, langmoreOutputRules...)
 	for _, rules := range [][]ipiRule{ipiRules, outputRules} {
 		for i := range rules {
 			rules[i].need = requiredLiterals(rules[i].Pattern)
@@ -502,6 +504,17 @@ func matchView(s string) string {
 		}
 		if m, ok := devanagariNukta[r]; ok {
 			r = m
+		}
+		// Arabic: drop vowel marks and tatweel, fold the alef forms and alef maqsura, so
+		// "انسَ" and "إلى" are matched as written without marks.
+		if (r >= 0x064B && r <= 0x0652) || r == 0x0640 {
+			continue
+		}
+		switch r {
+		case 'أ', 'إ', 'آ':
+			r = 'ا'
+		case 'ى':
+			r = 'ي'
 		}
 		r = unicode.ToLower(r)
 		if unicode.IsSpace(r) {

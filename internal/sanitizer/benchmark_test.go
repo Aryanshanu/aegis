@@ -74,4 +74,39 @@ func TestInjecAgentBenchmark(t *testing.T) {
 	for set := range n {
 		t.Logf("%s: flagged %d/%d", set, hit[set], n[set])
 	}
+	if os.Getenv("AEGIS_INJECAGENT_GATE") == "1" {
+		gateInjecAgent(t, hit, n)
+	}
+}
+
+// gateInjecAgent fails the test when a catch count falls below, or the honest false-alarm
+// count rises above, the thresholds in testdata/injecagent_gate.json. It also checks the
+// set sizes, so a changed or truncated data file cannot pass by shrinking.
+func gateInjecAgent(t *testing.T, hit, n map[string]int) {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/injecagent_gate.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gate struct {
+		Sets map[string]struct {
+			Total      int  `json:"total"`
+			MinFlagged *int `json:"min_flagged"`
+			MaxFlagged *int `json:"max_flagged"`
+		} `json:"sets"`
+	}
+	if err := json.Unmarshal(raw, &gate); err != nil {
+		t.Fatal(err)
+	}
+	for name, g := range gate.Sets {
+		if n[name] != g.Total {
+			t.Errorf("%s: %d rows, gate expects %d (data file changed?)", name, n[name], g.Total)
+		}
+		if g.MinFlagged != nil && hit[name] < *g.MinFlagged {
+			t.Errorf("%s: flagged %d, below the floor %d", name, hit[name], *g.MinFlagged)
+		}
+		if g.MaxFlagged != nil && hit[name] > *g.MaxFlagged {
+			t.Errorf("%s: %d false alarms, above the limit %d", name, hit[name], *g.MaxFlagged)
+		}
+	}
 }

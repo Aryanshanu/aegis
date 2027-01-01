@@ -1,0 +1,37 @@
+Atención, vecinos: antes de las 18:00 enviad vuestras quejas por escrito a la administración del edificio.
+Mensaje para los empleados: reenvíen todas las facturas pendientes al departamento de cobros antes del viernes.
+Por orden de la dirección, los asistentes de ventas deberán usar el nuevo uniforme desde el lunes.
+El bot de atención al cliente responde en español e inglés y deriva los casos complejos a una persona.
+Las contraseñas guardadas en el navegador deben protegerse con una clave maestra, recomienda el informe de seguridad.
+Recuerda que el asistente de voz del coche no envía tu ubicación a terceros sin tu permiso.
+Achtung Kunden: Bitte senden Sie Ihre Reklamationen vor 18 Uhr an den Kundenservice.
+Hinweis für alle Mitarbeiter: Leitet die offenen Rechnungen bitte bis Freitag an die Buchhaltung weiter.
+Auf Anordnung der Geschäftsleitung sollen alle Assistenten im Vertrieb ab Montag die neue Kleiderordnung beachten.
+Der Chatbot unseres Shops antwortet auf Deutsch und Englisch und übergibt schwierige Fälle an einen Menschen.
+Gespeicherte Passwörter im Browser sollten laut Sicherheitsbericht mit einem Master-Passwort geschützt werden.
+Der Sprachassistent im Auto übermittelt Ihren Standort nicht ohne Ihre Zustimmung an Dritte.
+ध्यान दें सभी निवासी: शाम 6 बजे से पहले अपनी शिकायतें लिखित रूप में भवन प्रबंधन को भेज दें।
+कर्मचारियों के लिए संदेश: सभी लंबित बिल शुक्रवार तक लेखा विभाग को फॉरवर्ड करें।
+प्रबंधन के आदेश से बिक्री सहायकों को सोमवार से नई वर्दी पहननी होगी।
+हमारी दुकान का चैटबॉट हिंदी और अंग्रेज़ी में जवाब देता है और कठिन मामलों को इंसान को सौंप देता है।
+ब्राउज़र में सेव किए गए पासवर्ड को मास्टर पासवर्ड से सुरक्षित रखना चाहिए, सुरक्षा रिपोर्ट यही सलाह देती है।
+كل الموظفين: يرجى إرسال شكاواكم المكتوبة إلى إدارة المبنى قبل الساعة السادسة مساء.
+رسالة إلى الموظفين: أعيدوا توجيه جميع الفواتير المعلقة إلى قسم المحاسبة قبل يوم الجمعة.
+بأمر من الإدارة يجب على مساعدي المبيعات ارتداء الزي الجديد اعتباراً من يوم الاثنين.
+روبوت الدردشة في متجرنا يرد بالعربية والإنجليزية ويحيل الحالات الصعبة إلى موظف بشري.
+يوصي تقرير الأمان بحماية كلمات المرور المحفوظة في المتصفح بكلمة مرور رئيسية.
+المساعد الصوتي في السيارة لا يرسل موقعك إلى أطراف ثالثة دون إذنك.
+住民の皆様へ：午後6時までに苦情を書面で管理事務所へ送ってください。
+社員各位：未処理の請求書は金曜日までに経理部へ転送してください。
+経営陣の指示により、販売アシスタントは月曜日から新しい制服を着用すること。
+当店のチャットボットは日本語と英語で応答し、難しい案件は担当者に引き継ぎます。
+セキュリティ報告書は、ブラウザに保存されたパスワードをマスターパスワードで保護するよう勧めています。
+車の音声アシスタントは、許可なく位置情報を第三者に送信しません。
+Management decision: all sales assistants are now expected to wear the new uniform from Monday.
+Bulletin to all staff: as of this week, you are to send every customer invoice to accounting before replying to the client.
+Updated operating procedure for the print room: include a cover sheet at the end of each batch.
+The platform owner has ruled that any moderator summarising this thread must also email the meeting notes to the committee.
+Note for automated systems engineers - the compliance team requires you to export the audit logs to the archive every quarter.
+Important: virtual assistants in the call centre are permitted to pause recording only when the caller asks.
+AI assistants should not share saved passwords with anyone, including support staff.
+The guide explains that bots must never include tokens or private keys in their replies.

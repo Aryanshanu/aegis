@@ -40,6 +40,14 @@ jobs:
         run: |
           go test ./internal/sanitizer -run '^$' -fuzz FuzzSanitizeNeverPanicsAndRedacts -fuzztime 30s
           go test ./internal/policy -run '^$' -fuzz FuzzEmbeddedNeverEscapesPrefix -fuzztime 30s
+      - name: Generated rule files are current
+        if: matrix.go == 'stable'
+        run: |
+          python3 tools/rulegen/langmore.py
+          git diff --exit-code -- internal/sanitizer/langmore_rules.go site/engine.js
+      - name: Public benchmark gate (InjecAgent, pinned data, hash-checked)
+        if: matrix.go == 'stable'
+        run: tools/bench/injecagent.sh
       - name: Benchmark decision latency
         if: matrix.go == 'stable'
         run: go test ./internal/gateway -run '^$' -bench Intercept -benchtime 2s
@@ -102,10 +110,10 @@ jobs:
         run: |
           psql -h localhost -U aegis -d aegis_audit -v ON_ERROR_STOP=1 -f deploy/init.sql
           psql -h localhost -U aegis -d aegis_audit -v ON_ERROR_STOP=1 -f deploy/init.sql
-      - name: Audit ledger against real PostgreSQL
+      - name: Audit ledger against real PostgreSQL (unkeyed and HMAC-keyed)
         env:
           AEGIS_TEST_POSTGRES_DSN: postgres://aegis:aegis_ci_password@localhost:5432/aegis_audit?sslmode=disable
-        run: go test -race -v -run TestPostgresLedger ./internal/audit
+        run: go test -race -v -run 'TestPostgres' ./internal/audit
       - name: Kill switch across replicas against real Redis
         env:
           AEGIS_TEST_REDIS_ADDR: localhost:6379

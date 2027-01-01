@@ -27,6 +27,7 @@
 | `AEGIS_OPA_FALLBACK` | `false` | Use the embedded policy when OPA fails |
 | `AEGIS_REDIS_ADDR` / `AEGIS_REDIS_PASSWORD` | empty | Shared anomaly and revocation state |
 | `AEGIS_POSTGRES_DSN` | empty | Durable audit ledger |
+| `AEGIS_AUDIT_HMAC_KEY` | empty | Opt-in: seal the audit chain with HMAC-SHA256 instead of plain SHA-256 (at least 16 characters; a shorter value is ignored with a log line). Enable it on a new ledger; see "Keyed audit chain" below |
 | `AEGIS_UPSTREAM_URL` | empty | Default tool executor; empty returns a sandbox acknowledgement |
 | `AEGIS_UPSTREAM_ALLOWLIST` | empty | URL prefixes allowed in a request's `upstream_url` |
 | `AEGIS_CORS_ORIGINS` | empty | Allowed browser origins |
@@ -83,6 +84,30 @@ Revocation checks deny every call with `revocation_state_unavailable`, because a
 
 ### `/v1/audit/verify` returns 409
 The response lists the chains and positions it checked and, under `broken`, the first problem: its `kind` (`modified`, `missing`, `fork`, `checkpoint`, `unreachable` or `unregistered`), chain position, `event_id` and row id. A failed run is repeated once before it is reported, so a record still being written is not mistaken for a gap. Save `head_hash` and `to_position` from healthy runs outside the database and pass them back as `anchor=position:hash` (or `anchor=root:position:hash` when there are several chains). Records that failed to persist (`aegis_audit_persist_failures_total`) also show up as `missing`. Treat it as an incident: preserve the database, compare against backups, and check who had write access. The database trigger blocks UPDATE, DELETE and TRUNCATE for ordinary roles, so a break means someone with owner or superuser rights acted.
+
+### Keyed audit chain and anchors
+The default chain is plain SHA-256: it detects edits, deletions and reordering, but anyone who can write the whole table can recompute every hash and the result verifies. With `AEGIS_AUDIT_HMAC_KEY` set, each record hash is `HMAC-SHA256(key, record)`. A person who can write the database but does not hold the key can no longer produce a chain that verifies, including a full rewrite from the first record. Tests: `internal/audit/keyed_test.go`, `internal/audit/postgres_keyed_test.go`.
+
+What it does not do:
+- It **detects**; it does not prevent anyone from changing or deleting rows.
+- Whoever holds the key (the gateway process, or anyone who can read its environment or secret) can forge records that verify. Keep the key out of the database host's reach.
+- Truncating the newest records is caught only through checkpoints and anchors, not by the MAC.
+- Turn it on with a fresh ledger. Records written before the key was set are plain SHA-256 and fail verification under the key (`modified`, position 1).
+- Changing or losing the key makes old records fail verification. Keep the old key to verify old ledgers.
+
+Anchors give you a checkpoint stored outside the gateway and the database. Export one on a schedule and keep it where neither can write (object lock, a separate account, a ticket):
+
+```
+AEGIS_ADMIN_TOKEN=... aegis audit anchor --gateway https://aegis.internal --out anchor-$(date +%F).json
+```
+
+The file holds the chain root, position, head hash, a timestamp and a MAC over them. To check the ledger against one or more anchors (set the same key in this shell; a tampered or wrongly signed anchor is refused before the gateway is asked):
+
+```
+AEGIS_ADMIN_TOKEN=... AEGIS_AUDIT_HMAC_KEY=... aegis audit verify --gateway https://aegis.internal --anchor anchor-2027-01-01.json
+```
+
+Exit code 0: verified. 1: the chain or an anchor failed. 2: the check could not run. The gateway serves the same data at `GET /v1/audit/anchor` (admin token; 409 without a key) and `GET /v1/audit/verify?anchor=root:position:hash`. An anchor proves the chain still contains that record; it does not prove the records before it were honest when written.
 
 ### `AegisPolicyEngineUnavailable`
 Calls are being denied with `policy_engine_unavailable`. Restore OPA (`/readyz` shows its status). Only set `AEGIS_OPA_FALLBACK=true` if the embedded default policy is acceptable for your deployment.
