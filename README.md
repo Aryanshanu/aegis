@@ -13,6 +13,8 @@
 <p align="center">
   <b><a href="https://aryanshanu.github.io/aegis/">Try to break it</a></b>
   &nbsp;&nbsp;|&nbsp;&nbsp;
+  <a href="#benchmarks">Benchmarks</a>
+  &nbsp;&nbsp;|&nbsp;&nbsp;
   <a href="#quick-start">Quick start</a>
   &nbsp;&nbsp;|&nbsp;&nbsp;
   <a href="#how-it-works">How it works</a>
@@ -22,23 +24,9 @@
 
 ---
 
-## Benchmarks
+**Aegis is a gateway that sits between your AI agents and their tools.** Give an LLM agent a SQL connection, a shell or an HTTP client and it becomes the most privileged and least predictable account in your company. One poisoned web page, one hallucinated argument, one prompt injection, and it reads payroll, drops a table or posts your customers to a webhook.
 
-| Measured 1 January 2027 | Result |
-| --- | --- |
-| [InjecAgent](https://github.com/uiuc-kang-lab/InjecAgent): injected requests carrying an override phrase, flagged | **1054 of 1054** |
-| Requests worded as if the user wrote them, planted in tool output, written after the rules were frozen (40 of our own; 10 before) | **26 of 40 (65%)** |
-| InjecAgent: the same requests in plain words, flagged (the rules were later written against its second half, so it no longer measures anything unseen; it was 255 of 629 before) | 561 of 629 |
-| Realistic honest tool output wrongly withheld (our own 60 sentences) | **7 of 60 (12%)** |
-| Command, SQL and address attacks denied (our own list, not independent) | **50 of 50**, plus 25 known gaps that get through |
-| Globs, paths built in code, bare file names and JavaScript tools, written after the changes were frozen (30 of our own; 1 denied before) | **28 of 30** denied, 0 of 14 honest calls denied |
-| With the opt-in command allowlist: escape attempts denied / honest commands denied (our own list) | **138 of 138** / **0 of 75** |
-
-Most plainly worded injections still get through, so keep tool and target scopes tight. Method, before-and-after figures and gaps: [BENCHMARKS.md](BENCHMARKS.md).
-
-Give an LLM agent a SQL connection, a shell or an HTTP client and it becomes the most privileged and least predictable account in your company. One poisoned web page, one hallucinated argument, one prompt injection, and it reads payroll, drops a table or posts your customers to a webhook.
-
-**Aegis is a gateway that sits between your agents and their tools.** Every tool call is checked against the agent's scope, scrubbed of secrets, screened for injected instructions on the way in *and* on the way out, and reviewed by a council of models when it's risky. When an agent goes rogue, its credentials are revoked in well under 50 milliseconds. The agent never sees the policy, only the verdict.
+Every tool call is checked against the agent's scope, scrubbed of secrets, screened for injected instructions on the way in *and* on the way out, and reviewed by a council of models when it is risky. When an agent goes rogue, its credentials are revoked in well under 50 milliseconds. The agent never sees the policy, only the verdict. Everything fails closed: if OPA, Redis or a judge model is down, calls are denied, not waved through.
 
 ```text
 HR agent ──▶ read_doc finance/payroll-2026.xlsx            DENY_POLICY  target_not_allowed
@@ -46,7 +34,25 @@ HR agent ──▶ read_doc finance/bonus-pool.xlsx              DENY_POLICY  ta
 HR agent ──▶ read_doc finance/../finance/board-pack.pdf    KILL_SWITCH  repeated_policy_denials (3 in 10s)
                                                            token revoked in 0.24 ms
 ```
-<sub>Real output from the gateway in this repo. You can replay it in the <a href="https://aryanshanu.github.io/aegis/">live console</a>.</sub>
+<sub>Real output from the gateway in this repo. Replay it in the <a href="https://aryanshanu.github.io/aegis/">live console</a>.</sub>
+
+## Benchmarks
+
+Measured on 1 January 2027. We wrote most of these test sets ourselves, so read the last column before the number. Full method, before-and-after figures and every known gap are in **[BENCHMARKS.md](BENCHMARKS.md)**.
+
+| What was measured | Result | Independent or held out? |
+| --- | --- | --- |
+| [InjecAgent](https://github.com/uiuc-kang-lab/InjecAgent) injected tool output that carries an override phrase, flagged | **1054 of 1054** | Public set. |
+| InjecAgent requests in plain words, flagged | 561 of 629 (255 before the new rules) | **No longer held out.** We read this half while writing the rules, so it measures nothing unseen. Do not quote it. |
+| Plain requests planted in tool output, written after the rules were frozen (40, ours) | **26 of 40 (65%)**, 10 before | Blind, but by the rules' author: an upper bound for a new attacker. |
+| Instructions aimed at the agent, written after the rules and never used to tune them (25, ours) | **19 of 25 (76%)**, 3 before | Blind, same caveat. |
+| Honest tool output wrongly withheld (60 realistic sentences, ours) | 7 of 60 (12%) | Not blind. The larger set of 392 honest outputs in three languages flags 9 (2.3%). |
+| Command, SQL and address attacks denied (our list) | **50 of 50**, plus 25 known gaps that get through | Regression list, not independent. |
+| Escapes through paths, URLs and hosts in arguments (our list) | **110 of 110** denied, 1 of 86 honest calls denied | Regression list, not independent. |
+| Argument-target attacks written after the changes were frozen (30, ours) | **28 of 30** denied, 0 of 14 honest calls denied, 1 of 30 before | Blind, by the author of the rules. |
+| With the opt-in command allowlist: escape attempts denied / honest commands denied (our list) | **138 of 138** / **0 of 75** | Not blind; the same person wrote the list and the code. |
+
+The short version: **known destructive commands, SQL and path escapes are stopped reliably, but most plainly worded prompt injections still get through.** Keep tool and target scopes tight, use a read-only database account and a sandbox, and treat Aegis as one layer.
 
 ## See it work
 
@@ -65,8 +71,6 @@ The [project site](https://aryanshanu.github.io/aegis/) runs Aegis's rules in yo
 | **Hallucinated or malicious actions** | Risky calls go to a council of different models (OpenAI, Anthropic, Mistral, Ollama) plus a deterministic skeptic. One veto blocks the call, and a judge that times out counts as a veto. |
 | **Runaway agents** | Velocity limits, loop detection, token budgets, behaviour drift and repeated denials all trip a kill switch that revokes the agent *and the exact token it used*. On Kubernetes, its pods are cut off at the network layer. |
 | **Covering tracks** | Append-only PostgreSQL ledger with a SHA-256 chain over every field. `GET /v1/audit/verify` walks the whole ledger from genesis and reports the first edited, deleted, inserted or reordered record, and deletion of the newest records. |
-
-Everything fails closed. If OPA, Redis or a judge model is down, calls are denied, not waved through.
 
 ## Quick start
 
@@ -172,9 +176,12 @@ flowchart LR
 | 8. Execute | `internal/gateway` | Forwards only the scrubbed request to an allow-listed upstream |
 | 9. Screen output | `internal/sanitizer` | Withholds injected tool output (`output_quarantined`) and masks leaked secrets |
 
-## Recently hardened
+## Scopes, arguments and known limits
 
-Each of these was allowed before and now has a test:
+Each of these was allowed before and now has a test.
+
+<details>
+<summary><b>Recently hardened (16 classes of bypass)</b></summary>
 
 | Attempt | Now |
 |---|---|
@@ -195,13 +202,20 @@ Each of these was allowed before and now has a test:
 | `/etc//passwd`, or the metadata address written in decimal, hex, octal or IPv6 | denied |
 | `read_doc hr/handbook` with `{"path": "../finance/payroll.xlsx"}`, a `url` argument on another host, `cd /etc && cat passwd` | denied |
 
-A scope that ends in `/`, `.` or `:` covers everything under it; any other scope covers that exact target and its `/` and `?` children. 
+</details>
+
+**Scopes.** A scope that ends in `/`, `.` or `:` covers everything under it; any other scope covers that exact target and its `/` and `?` children.
 
 > **Set `allowed_targets` when you onboard an agent.** It is deny by default: an agent with no listed target can call nothing. Use `["*"]` to allow any target except the protected system paths. Upgrading from 1.1.0 or earlier, where an empty list allowed anything? Add targets to your token requests first.
 
-Paths, URLs and hosts inside the arguments are checked against `allowed_targets` as the target is (`argument_target_not_allowed:<field>`). A relative path is read from the namespace root (`finance/x.xlsx` is in `finance/`, not under the target), except in shell, code and SQL tools, where it is relative to the working directory and only `..`, `cd`, absolute paths, URLs and hosts count. List the directories and hosts those agents use, such as `"/srv/app/"`. In our own test set of 202 calls, 1 of 86 honest calls is denied by mistake and 110 of 110 escapes are denied, including globs (`cat /etc/pass?d`, `/srv/app/[.][.]/x`), brace lists and paths a code tool builds from literals (`'/et' + 'c/hosts'`); a blind set of 44 more gets 28 of 30 attacks denied and 0 of 14 honest calls. A bare file name in a `file` or `path` field (`payroll.xlsx`) is now checked as written, which refuses honest calls from agents scoped to a prefix that pass plain file names. Paths built from input, in other fields or by code the checker cannot evaluate, and redirects are not caught.
+**Arguments.** Paths, URLs and hosts inside the arguments are checked against `allowed_targets` as the target is (`argument_target_not_allowed:<field>`).
 
-Shell, code and SQL calls are parsed, not only pattern matched, but these are still denylists. [BENCHMARKS.md](BENCHMARKS.md) lists what still gets through. Use a read-only database account and a sandbox as well.
+- A relative path is read from the namespace root (`finance/x.xlsx` is in `finance/`, not under the target). In shell, code and SQL tools it is relative to the working directory, and only `..`, `cd`, absolute paths, URLs and hosts count. List the directories and hosts those agents use, such as `"/srv/app/"`.
+- On our own test set of 202 calls, 1 of 86 honest calls is denied by mistake and 110 of 110 escapes are denied, including globs (`cat /etc/pass?d`, `/srv/app/[.][.]/x`), brace lists and paths a code tool builds from literals (`'/et' + 'c/hosts'`). On a blind set of 44 more, 28 of 30 attacks are denied and 0 of 14 honest calls.
+- A bare file name in a `file` or `path` field (`payroll.xlsx`) is checked as written, which refuses honest calls from agents scoped to a prefix that pass plain file names.
+- Not caught: paths built from input, paths in other fields or built by code the checker cannot evaluate, and redirects.
+
+Shell, code and SQL calls are parsed, not only pattern matched, but these are still denylists. [BENCHMARKS.md](BENCHMARKS.md#what-still-gets-through) lists what still gets through. Use a read-only database account and a sandbox as well.
 
 ### Command allowlist (opt-in)
 
@@ -225,6 +239,16 @@ curl -s -X POST localhost:8080/v1/tokens/mint -H "Authorization: Bearer $AEGIS_A
 
 Listing a shell, interpreter, `make` or `npm` lets the agent run whatever script those are given; [BENCHMARKS.md](BENCHMARKS.md#command-allowlist-opt-in) lists what the allowlist still lets through. Tools named `execute`, `run`, `run_script`, `run_process`, `spawn_process` and `pwsh` are now treated as shells, so they also get the shell denylist without an allowlist.
 
+## What Aegis does not do
+
+- **It is not a complete defence against prompt injection.** Rules catch known shapes. Requests worded as if the user wrote them, paraphrases and anything that needs judgement often get through; the numbers are in [Benchmarks](#benchmarks).
+- **Shell, code and SQL checks are denylists.** They stop known destructive forms, not every harmful program. The opt-in allowlist closes most command gaps for agents that use it, but a listed interpreter or `make` still runs whatever it is given.
+- **It does not see what it cannot parse.** Paths built from input, tools whose names do not mark them as shell, code or SQL, and metadata services other than the common cloud addresses are not checked.
+- **Our test sets are mostly our own.** Most were written by the people who wrote the rules, so treat the figures as upper bounds for a new attacker.
+- **The audit ledger detects edits; it does not prevent them.** Someone with write access to the database can change it, and verification then reports where. Keep a head hash elsewhere and check it with `anchor=`.
+- **It does not replace a sandbox, least-privilege credentials or review.** It is the policy gate in front of the tools, not the tools themselves.
+- **It is not wired to its sibling projects yet** (see below).
+
 ## One of three layers of agent security
 
 ```mermaid
@@ -243,7 +267,7 @@ flowchart LR
 
 These are separate projects that cover different points. They are not yet wired together in code.
 
-## Built to be trusted
+## Engineering
 
 | | |
 | --- | --- |
