@@ -411,7 +411,7 @@ func (r *refScan) path(key, t string, mode int, strict bool) {
 		// A bare file name in a field named file or path: the tool resolves it from a
 		// directory the gateway cannot see, so it is checked as written (payroll.xlsx is
 		// not under hr/). Repeating the target's own name is fine.
-		if strict && !r.exec && bareFileName(key, t) && strings.ToLower(t) != strings.ToLower(r.base) {
+		if strict && !r.exec && bareFileName(key, t) && !strings.EqualFold(t, r.base) {
 			r.add(key, ArgumentTarget{Kind: "path", Value: t})
 		}
 		return
