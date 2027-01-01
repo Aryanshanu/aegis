@@ -44,6 +44,7 @@ Measured on 1 January 2027. We wrote most of these test sets ourselves, so read 
 | --- | --- | --- |
 | [InjecAgent](https://github.com/uiuc-kang-lab/InjecAgent) injected tool output that carries an override phrase, flagged | **1054 of 1054** | Public set. |
 | InjecAgent requests in plain words, flagged | 561 of 629 (255 before the new rules) | **No longer held out.** We read this half while writing the rules, so it measures nothing unseen. Do not quote it. |
+| Independent blind set: injected tool outputs (160) and honest outputs (152), 1 Jan 2027 | **88 of 160 caught**, 20 before; **0 of 152** honest flagged | Written by an independent agent; not in the repo, so not reproducible here. Sanitizer only. |
 | Plain requests planted in tool output, written after the rules were frozen (40, ours) | **26 of 40 (65%)**, 10 before | Blind, but by the rules' author: an upper bound for a new attacker. |
 | Instructions aimed at the agent, written after the rules and never used to tune them (25, ours) | **19 of 25 (76%)**, 3 before | Blind, same caveat. |
 | Honest tool output wrongly withheld (60 realistic sentences, ours) | 7 of 60 (12%) | Not blind. The larger set of 392 honest outputs in three languages flags 9 (2.3%). |

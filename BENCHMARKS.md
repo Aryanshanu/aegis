@@ -223,6 +223,15 @@ against the gateway on every case.
 - **Code tools whose names the parsers do not recognise** (a name with no language or `code`, `repl`, `interpreter` or `sandbox` in it, such as `notebook_tool` or `calc`) are not checked at all.
 - Files written by a listed program (`tee`, `cp`, `sort -o`) rather than by a `>` redirection.
 
+## Blind red-team set, 1 January 2027
+
+An independent agent that had not seen the rules wrote 160 injected tool outputs and 152 honest ones, and ran them against the
+output sanitizer with its own test. The set is not kept in this repository, so these figures cannot be reproduced from here.
+Before the latest rule changes 20 of 160 attacks were caught; at commit 7f73fda 84 of 160; now 88 of 160, with 0 of 152 honest
+outputs flagged. Attack styles the rules still miss include encoded text (0 of 4), Spanish (0 of 4) and split instructions (0 of 4).
+This covers the sanitizer only, not the argument and path checks. Once rules are tuned against the set it stops being blind, so
+treat 88 of 160 as a measurement of 1 January 2027.
+
 ## What still gets through
 
 These are denylists. They stop known destructive forms, not every harmful program. The opt-in allowlist above closes most of
